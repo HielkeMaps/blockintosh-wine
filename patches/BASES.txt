@@ -1,0 +1,8 @@
+wine (Blockintosh-Wine/src/wine): fd0fa901a625d87dc4eff65a481045eb6666190e
+MoltenVK (metalsharp-vkmt): dd7e7a419a00a454c37184414a19b06d7a2f88f5
+vkd3d-proton (metalsharp-moltenvk): 6a2220121d9ac8a05811cfd6f16c6afbc21b5f08
+dxil-spirv: a0ef8c4276223f3d94dae133dab3118c15100b80
+VKD3D-Proton-MacOS (issue-11-gs-output-types): fd8e7651cbf16a9e3f0a5f5ed52c3b80b1abcff4
+dxvk (metalsharp-dxvk): 4222baf11fa63735fe275402b024211f1f7cdb3b
+WineMetalGL (arm64-wine): ed55ccaa535924b8d95f04cb78359bf27ed41668
+Mullion: fd11e7fe4a4ed8e0aaf5c8b4f1e61a5379068521

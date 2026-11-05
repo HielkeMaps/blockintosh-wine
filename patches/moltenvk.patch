@@ -1,0 +1,747 @@
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdAccelerationStructure.mm b/MoltenVK/MoltenVK/Commands/MVKCmdAccelerationStructure.mm
+index d3133725..33d45c3b 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCmdAccelerationStructure.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCmdAccelerationStructure.mm
+@@ -142,6 +142,14 @@ static void copyAccelerationStructureCompactedSize(
+ 		if (instanceMetadata) {
+ 			state.bindBuffer(mtlEncoder, instanceMetadata, 0, 8);
+ 		}
++		MVKDevice* device = cmdEncoder->getDevice();
++		id<MTLBuffer> stats = device->getAccelerationStructureStatsBuffer();
++		state.bindBuffer(mtlEncoder, stats, 0, 9);
++		if ((mvkMSTraceMask() & kMVKMSTraceRT) && cmdEncoder->_mtlCmdBuffer) {
++			[cmdEncoder->_mtlCmdBuffer addCompletedHandler:^(id<MTLCommandBuffer>) {
++				device->logAccelerationStructureStats();
++			}];
++		}
+ 	}
+ 	if (cmdEncoder->getMetalFeatures().nonUniformThreadgroups) {
+ 		[mtlEncoder dispatchThreads:MTLSizeMake(itemCount, 1, 1)
+@@ -290,6 +298,48 @@ static void copyAccelerationStructureCompactedSize(
+ 			continue;
+ 		}
+ 
++		// Vertices Metal can't read where they are (an offset that isn't a multiple of 4, a stride of zero or one that
++		// isn't a multiple of 4) are copied to a temporary buffer it can: otherwise their triangles are wrong or missing.
++		if (buildInfo.type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR) {
++			NSArray* repackDescriptors = ((MTLPrimitiveAccelerationStructureDescriptor*)descriptor).geometryDescriptors;
++			for (uint32_t geomIdx = 0; geomIdx < buildInfo.geometryCount && geomIdx < repackDescriptors.count; geomIdx++) {
++				const VkAccelerationStructureGeometryKHR& geometry = buildInfo.pGeometries
++					? buildInfo.pGeometries[geomIdx] : *buildInfo.ppGeometries[geomIdx];
++				if (geometry.geometryType != VK_GEOMETRY_TYPE_TRIANGLES_KHR) { continue; }
++				const auto& triangles = geometry.geometry.triangles;
++				MTLAccelerationStructureTriangleGeometryDescriptor* triangleDescriptor = repackDescriptors[geomIdx];
++				id<MTLBuffer> srcBuffer = triangleDescriptor.vertexBuffer;
++				NSUInteger srcOffset = triangleDescriptor.vertexBufferOffset;
++				NSUInteger stride = triangleDescriptor.vertexStride;
++				uint32_t elementSize = cmdEncoder->getPixelFormats()->getBytesPerBlock(triangles.vertexFormat);
++				bool indexed = triangles.indexType != VK_INDEX_TYPE_NONE_KHR;
++				uint64_t count = indexed ? uint64_t(triangles.maxVertex) + 1 : uint64_t(triangleDescriptor.triangleCount) * 3;
++				bool repack = srcBuffer && elementSize && count && triangleDescriptor.triangleCount &&
++					((srcOffset % 4) || !stride || (stride % 4) || stride < elementSize);
++				mvkDevice->noteAccelerationStructureGeometry(triangles.vertexFormat, srcOffset, (uint32_t)stride, repack);
++				if (!repack) { continue; }
++				uint32_t dstStride = (elementSize + 3) & ~3u;
++				const MVKMTLBufferAllocation* tmpBuffer = cmdEncoder->getTempMTLBuffer(count * dstStride, true);
++				id<MTLComputePipelineState> repackState =
++					cmdEncoder->getCommandEncodingPool()->getCmdBuildAccelerationStructureRepackVerticesMTLComputePipelineState();
++				id<MTLComputeCommandEncoder> repackEncoder =
++					cmdEncoder->getMTLComputeEncoder(kMVKCommandUseBuildAccelerationStructureConvertBuffers);
++				if (!tmpBuffer || !tmpBuffer->_mtlBuffer || !repackState || !repackEncoder || count > UINT32_MAX) { continue; }
++				struct { uint32_t srcDelta, srcStride, elementSize, dstStride, count; } params = {
++					uint32_t(srcOffset & 3), uint32_t(stride), elementSize, dstStride, uint32_t(count) };
++				auto& state = cmdEncoder->getMtlCompute();
++				state.bindPipeline(repackEncoder, repackState);
++				state.bindBuffer(repackEncoder, srcBuffer, srcOffset & ~NSUInteger(3), 0);
++				state.bindBuffer(repackEncoder, tmpBuffer->_mtlBuffer, tmpBuffer->_offset, 1);
++				cmdEncoder->setComputeBytes(repackEncoder, &params, sizeof(params), 2);
++				[repackEncoder dispatchThreadgroups:MTLSizeMake(mvkCeilingDivide<NSUInteger>(count, repackState.threadExecutionWidth), 1, 1)
++				              threadsPerThreadgroup:MTLSizeMake(repackState.threadExecutionWidth, 1, 1)];
++				triangleDescriptor.vertexBuffer = tmpBuffer->_mtlBuffer;
++				triangleDescriptor.vertexBufferOffset = tmpBuffer->_offset;
++				triangleDescriptor.vertexStride = dstStride;
++			}
++		}
++
+ 		bool validTransforms = true;
+         if (buildInfo.type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR) {
+             NSArray* geometryDescriptors = ((MTLPrimitiveAccelerationStructureDescriptor*)descriptor).geometryDescriptors;
+@@ -516,9 +566,15 @@ static void copyAccelerationStructureCompactedSize(
+ 		requiredNativeSize = std::min(
+ 			requiredNativeSize, _dstMVKAccelerationStructure->getSize());
+ 	}
++	// The destination gets memory of its own, never its placement in the app's memory. An app sizes a copy's
++	// destination from a query (compacted or current size), which reports the structure's own size, not the
++	// Metal heap's size and alignment that placing it needs (which a build's size from
++	// vkGetAccelerationStructureBuildSizesKHR includes): placed, a copy runs past the destination's range into the
++	// next structure, as VKD3D's D3D12 games pack compacted BLASes, and breaks it (missing or wrong geometry, or a
++	// traversal that never ends).
+ 	MVKAccelerationStructureStorageGeneration* dstGeneration = nullptr;
+ 	VkResult result = _dstMVKAccelerationStructure->retainFullWriteGeneration(
+-		requiredNativeSize, instanceMetadataSize, dstGeneration);
++		requiredNativeSize, instanceMetadataSize, dstGeneration, true);
+ 	id<MTLBuffer> srcInstanceMetadata = srcGeneration->getInstanceMetadataMTLBuffer();
+ 	id<MTLBuffer> dstInstanceMetadata = dstGeneration
+ 		? dstGeneration->getInstanceMetadataMTLBuffer()
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm b/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
+index d1f85583..b5edb328 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
+@@ -1939,7 +1939,7 @@ static bool shouldEmulateReversedDepthViewport(const MVKPhysicalDevice* physical
+ 	}
+ 
+ 	if (MVK_MS_TRACE_ON(GPU)) {
+-		[encoder insertDebugSignpost: pipeline->isMSC() ? pipeline->getTraceSignpost() : @"SPIR-V dispatch"];
++		[encoder insertDebugSignpost: pipeline->getTraceSignpost() ? pipeline->getTraceSignpost() : @"SPIR-V dispatch"];
+ 	}
+ 	if (pipeline->isMSC()) {
+ 		// A Metal Shader Converter pipeline reads all its resources from its top-level argument buffer, which the app
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h
+index 881efbac..c33d2703 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.h
+@@ -178,6 +178,7 @@ public:
+ 	id<MTLComputePipelineState> getCmdBuildAccelerationStructureConvertBuffersMTLComputePipelineState();
+ 	id<MTLComputePipelineState> getCmdSerializeAccelerationStructureGatherMTLComputePipelineState();
+ 	id<MTLComputePipelineState> getCmdBuildAccelerationStructureConvertTransformsMTLComputePipelineState();
++	id<MTLComputePipelineState> getCmdBuildAccelerationStructureRepackVerticesMTLComputePipelineState();
+ 	id<MTLComputePipelineState> getCmdDeserializeAccelerationStructureInstancesMTLComputePipelineState();
+ 	id<MTLComputePipelineState> getCmdTraceRaysIndirectConvertMTLComputePipelineState();
+ 
+@@ -237,6 +238,7 @@ protected:
+ 	id<MTLComputePipelineState> _mtlBuildAccStructConvertComputePipelineState = nil;
+ 	id<MTLComputePipelineState> _mtlSerializeAccStructGatherComputePipelineState = nil;
+ 	id<MTLComputePipelineState> _mtlBuildAccStructConvertTransformComputePipelineState = nil;
++	id<MTLComputePipelineState> _mtlBuildAccStructRepackVerticesComputePipelineState = nil;
+ 	id<MTLComputePipelineState> _mtlDeserializeAccStructInstancesComputePipelineState = nil;
+ 	id<MTLComputePipelineState> _mtlTraceRaysIndirectConvertComputePipelineState = nil;
+ };
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm
+index 8b167a80..40cc4d4a 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncodingPool.mm
+@@ -224,6 +224,10 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
+ 	MVK_ENC_REZ_ACCESS(_mtlSerializeAccStructGatherComputePipelineState, newCmdSerializeAccelerationStructureGatherMTLComputePipelineState(_commandPool));
+ }
+ 
++id<MTLComputePipelineState> MVKCommandEncodingPool::getCmdBuildAccelerationStructureRepackVerticesMTLComputePipelineState() {
++	MVK_ENC_REZ_ACCESS(_mtlBuildAccStructRepackVerticesComputePipelineState, newCmdBuildAccelerationStructureRepackVerticesMTLComputePipelineState(_commandPool));
++}
++
+ id<MTLComputePipelineState> MVKCommandEncodingPool::getCmdBuildAccelerationStructureConvertTransformsMTLComputePipelineState() {
+ 	MVK_ENC_REZ_ACCESS(_mtlBuildAccStructConvertTransformComputePipelineState, newCmdBuildAccelerationStructureConvertTransformsMTLComputePipelineState(_commandPool));
+ }
+@@ -370,6 +374,8 @@ static constexpr uint32_t getRenderpassLoadStoreStateIndex(MVKFormatType type, b
+ 
+ 	[_mtlBuildAccStructConvertTransformComputePipelineState release];
+ 	_mtlBuildAccStructConvertTransformComputePipelineState = nil;
++	[_mtlBuildAccStructRepackVerticesComputePipelineState release];
++	_mtlBuildAccStructRepackVerticesComputePipelineState = nil;
+ 
+ 	[_mtlDeserializeAccStructInstancesComputePipelineState release];
+ 	_mtlDeserializeAccStructInstancesComputePipelineState = nil;
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h b/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
+index 5cc733b5..6717cd09 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h
+@@ -1043,24 +1043,45 @@ static ulong mvkAccelerationStructureReference(ulong address, const device ulong
+ 		}
+ 	}
+ 	#if MVK_USE_INDIRECT_ACCELERATION_STRUCTURE_DESCRIPTORS
+-	return reinterpret_cast<const device MVKAccelerationStructureReference*>(mapped ? mapped : address)->resourceID;
++	// Every structure is in the table: an address that is not names none, and its instance is inactive (mask 0)
++	// rather than one whose structure is read from memory that does not hold one.
++	return mapped ? reinterpret_cast<const device MVKAccelerationStructureReference*>(mapped)->resourceID : 0;
+ 	#else
+ 	return mapped;
+ 	#endif
+ }
+ 
++// METALSHARP_TRACE=rt: what instance conversion met, read when its command buffer completes
++// (MVKDevice::logAccelerationStructureStats): instances, instances without a structure, instances whose structure
++// the table does not have (inactive), and the first of those structures' addresses.
++struct MVKAccelerationStructureStats {
++	atomic_uint instances;
++	atomic_uint nullStructures;
++	atomic_uint unknownStructures;
++	uint reserved;
++	ulong unknownAddresses[8];
++};
++
+ static void mvkWriteAccelerationStructureInstance(
+ 	float3x4 transform,
+ 	uint packedData1,
+ 	uint packedData2,
+ 	ulong address,
+ 	const device ulong2* accelerationStructureReferenceTable,
+-	device MVKMetalAccelerationStructureInstanceDescriptor& dst) {
++	device MVKMetalAccelerationStructureInstanceDescriptor& dst,
++	device MVKAccelerationStructureStats& stats) {
+ 	dst.userID = packedData1 & 0xffffff;
+ 	dst.options = MTLAccelerationStructureInstanceOptions(packedData2 >> 24);
+ 	dst.intersectionFunctionTableOffset = packedData2 & 0xffffff;
+ 	ulong reference = mvkAccelerationStructureReference(
+ 		address, accelerationStructureReferenceTable);
++	atomic_fetch_add_explicit(&stats.instances, 1, memory_order_relaxed);
++	if (!address) {
++		atomic_fetch_add_explicit(&stats.nullStructures, 1, memory_order_relaxed);
++	} else if (!reference) {
++		uint unknown = atomic_fetch_add_explicit(&stats.unknownStructures, 1, memory_order_relaxed);
++		if (unknown < 8) { stats.unknownAddresses[unknown] = address; }
++	}
+ 	dst.mask = reference ? packedData1 >> 24 : 0;
+ #if MVK_USE_INDIRECT_ACCELERATION_STRUCTURE_DESCRIPTORS
+ 	reinterpret_cast<device ulong&>(dst.accelerationStructureID) = reference;
+@@ -1080,6 +1101,28 @@ typedef enum : uint32_t {
+ 	MVKAccelerationStructureDeserializeInstances,
+ } MVKAccelerationStructureConversionType;
+ 
++// A bottom-level structure's vertices as Metal reads them: from an offset that is a multiple of 4, each a multiple
++// of 4 bytes apart. Vulkan (and Direct3D 12) allow 16-bit components at any even address and a stride of zero (every
++// vertex the same element); they are copied, element by element, to `dst`, `dstStride` apart.
++struct MVKAccelerationStructureVertexRepack {
++	uint srcDelta;      // from the aligned offset `src` is bound at
++	uint srcStride;     // 0: one element, repeated
++	uint elementSize;
++	uint dstStride;
++	uint count;
++};
++
++kernel void cmdBuildAccelerationStructureRepackVertices(
++    const device uchar* src [[buffer(0)]],
++    device uchar* dst [[buffer(1)]],
++    constant MVKAccelerationStructureVertexRepack& repack [[buffer(2)]],
++    uint idx [[thread_position_in_grid]]) {
++	if (idx >= repack.count) { return; }
++	const device uchar* from = src + repack.srcDelta + ulong(idx) * repack.srcStride;
++	device uchar* to = dst + ulong(idx) * repack.dstStride;
++	for (uint b = 0; b < repack.dstStride; b++) { to[b] = b < repack.elementSize ? from[b] : 0; }
++}
++
+ kernel void cmdBuildAccelerationStructureConvertTransforms(
+     const device char* srcBuff [[buffer(0)]],
+     device char* dstBuff [[buffer(1)]],
+@@ -1105,6 +1148,7 @@ kernel void cmdBuildAccelerationStructureConvertBuffers(
+     device MVKSerializedAccelerationStructureInstanceRecord* serializedRecords [[buffer(6)]],
+     device ulong* serializedHandles [[buffer(7)]],
+     device uint* instanceMetadata [[buffer(8)]],
++    device MVKAccelerationStructureStats& stats [[buffer(9)]],
+     uint idx [[thread_position_in_grid]]) {
+ 	if (idx >= itemCount) { return; }
+ 	const device char* srcAddress = srcBuff + idx * srcStride;
+@@ -1126,7 +1170,7 @@ kernel void cmdBuildAccelerationStructureConvertBuffers(
+ 	                                      src.packedData2,
+ 	                                      src.accelerationStructureReference,
+ 	                                      accelerationStructureReferenceTable,
+-	                                      dst);
++	                                      dst, stats);
+ 	instanceMetadata[idx] = src.packedData2 & 0xffffff;
+ }
+ 
+@@ -1137,6 +1181,7 @@ kernel void cmdDeserializeAccelerationStructureInstances(
+     device MVKSerializedAccelerationStructureInstanceRecord* serializedRecords [[buffer(6)]],
+     device ulong* serializedHandles [[buffer(7)]],
+     device uint* instanceMetadata [[buffer(8)]],
++    device MVKAccelerationStructureStats& stats [[buffer(9)]],
+     uint idx [[thread_position_in_grid]]) {
+ 	if (idx >= itemCount) { return; }
+ 	const device auto& record = serializedRecords[idx];
+@@ -1145,7 +1190,7 @@ kernel void cmdDeserializeAccelerationStructureInstances(
+ 		dstBuff + idx * sizeof(MVKMetalAccelerationStructureInstanceDescriptor));
+ 	mvkWriteAccelerationStructureInstance(record.transform,
+ 		record.packedData1, record.packedData2, address,
+-		accelerationStructureReferenceTable, dst);
++		accelerationStructureReferenceTable, dst, stats);
+ 	instanceMetadata[idx] = record.packedData2 & 0xffffff;
+ }
+ 
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h
+index 11026786..3bf8413e 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.h
+@@ -423,6 +423,7 @@ public:
+ 	id<MTLComputePipelineState> newCmdBuildAccelerationStructureConvertBuffersMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
+ 	id<MTLComputePipelineState> newCmdSerializeAccelerationStructureGatherMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
+ 	id<MTLComputePipelineState> newCmdBuildAccelerationStructureConvertTransformsMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
++	id<MTLComputePipelineState> newCmdBuildAccelerationStructureRepackVerticesMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
+ 	id<MTLComputePipelineState> newCmdDeserializeAccelerationStructureInstancesMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
+ 	id<MTLComputePipelineState> newCmdTraceRaysIndirectConvertMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner);
+ 	id<MTLLibrary> newRayTracingDispatcherMTLLibrary(NSString* source,
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
+index e206964e..66f0947a 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
+@@ -687,6 +687,11 @@
+ 		_mtlAccelerationStructureLibrary);
+ }
+ 
++id<MTLComputePipelineState> MVKCommandResourceFactory::newCmdBuildAccelerationStructureRepackVerticesMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner) {
++	return newMTLComputePipelineState("cmdBuildAccelerationStructureRepackVertices", owner,
++		_mtlAccelerationStructureLibrary);
++}
++
+ id<MTLComputePipelineState> MVKCommandResourceFactory::newCmdBuildAccelerationStructureConvertTransformsMTLComputePipelineState(MVKVulkanAPIDeviceObject* owner) {
+ 	return newMTLComputePipelineState("cmdBuildAccelerationStructureConvertTransforms", owner,
+ 		_mtlAccelerationStructureLibrary);
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.h b/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.h
+index 18ffcf6a..5a409c9e 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.h
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.h
+@@ -54,6 +54,8 @@ public:
+ 	void relinquishReferenceResidency() { _ownsReferenceResidency = false; }
+ 	uint64_t getNativeCapacity() const { return _nativeCapacity; }
+ 	uint64_t getMetadataCapacity() const { return _metadataCapacity; }
++	/** Whether this structure is placed in the app's memory (in its range of a placement heap). */
++	bool isPlaced() const { return _heap != nil; }
+ 
+ 	uint64_t getNativeSize();
+ 	bool isCompacted();
+@@ -117,7 +119,8 @@ public:
+ 	VkResult retainFullWriteGeneration(uint64_t nativeCapacity,
+ 									 uint64_t requiredNativeSize,
+ 									 uint64_t requiredMetadataSize,
+-									 MVKAccelerationStructureStorageGeneration*& generation);
++									 MVKAccelerationStructureStorageGeneration*& generation,
++									 bool unplaced = false);
+ 	bool publishGeneration(MVKAccelerationStructureStorageGeneration* generation);
+ 
+ protected:
+@@ -169,9 +172,11 @@ public:
+ 
+ 	VkResult retainFullWriteGeneration(uint64_t requiredNativeSize,
+ 									 MVKAccelerationStructureStorageGeneration*& generation);
++	/** unplaced: a generation of its own memory, never one placed in the app's (see MVKCmdCopyAccelerationStructure). */
+ 	VkResult retainFullWriteGeneration(uint64_t requiredNativeSize,
+ 	                                     uint64_t requiredMetadataSize,
+-	                                     MVKAccelerationStructureStorageGeneration*& generation);
++	                                     MVKAccelerationStructureStorageGeneration*& generation,
++	                                     bool unplaced = false);
+ 
+ 	bool publishGeneration(MVKAccelerationStructureStorageGeneration* generation);
+ 
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.mm b/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.mm
+index 793644e2..ab022613 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKAccelerationStructure.mm
+@@ -52,7 +52,7 @@
+ 	return encoder;
+ }
+ 
+-static bool encodeAccelerationStructureReference(id<MTLDevice> device,
++bool encodeAccelerationStructureReference(id<MTLDevice> device,
+                                                   id<MTLBuffer> referenceBuffer,
+                                                   id<MTLAccelerationStructure> accelerationStructure,
+                                                   id<MTLBuffer> instanceMetadataBuffer) {
+@@ -361,13 +361,15 @@ void release() {
+ 	uint64_t nativeCapacity,
+ 	uint64_t requiredNativeSize,
+ 	uint64_t requiredMetadataSize,
+-	MVKAccelerationStructureStorageGeneration*& generation) {
++	MVKAccelerationStructureStorageGeneration*& generation,
++	bool unplaced) {
+ 	generation = nullptr;
+ 	if (requiredNativeSize > nativeCapacity) { return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
+ 	std::lock_guard<std::mutex> lock(_lock);
+ 	if (!_currentGeneration ||
+ 		_currentGeneration->getNativeCapacity() < nativeCapacity ||
+-		_currentGeneration->getMetadataCapacity() < requiredMetadataSize) {
++		_currentGeneration->getMetadataCapacity() < requiredMetadataSize ||
++		(unplaced && _currentGeneration->isPlaced())) {
+ 		generation = newGeneration(nativeCapacity, false, 0, requiredMetadataSize);
+ 		if (!generation) { return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
+ 		return VK_SUCCESS;
+@@ -858,7 +860,8 @@ void release() {
+ VkResult MVKAccelerationStructure::retainFullWriteGeneration(
+ 	uint64_t requiredNativeSize,
+ 	uint64_t requiredMetadataSize,
+-	MVKAccelerationStructureStorageGeneration*& generation) {
++	MVKAccelerationStructureStorageGeneration*& generation,
++	bool unplaced) {
+ 	generation = nullptr;
+ 	if (!_isMaterialized.load(std::memory_order_acquire)) {
+ 		bool materialized = false;
+@@ -872,6 +875,13 @@ void release() {
+ 		if (requiredNativeSize > _size) { return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
+ 		nativeCapacity = requiredNativeSize;
+ 	}
++	// Of its own memory, a generation needs only what is written to it, not the placement's whole capacity (for a
++	// VKD3D structure, the rest of its D3D12 buffer).
++	if (unplaced) {
++		if (requiredNativeSize > _size) { return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
++		return _storage->retainFullWriteGeneration(requiredNativeSize, requiredNativeSize, requiredMetadataSize,
++												   generation, true);
++	}
+ 	if (requiredMetadataSize > _metadataCapacity) { return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
+ 	VkResult result = _storage->retainFullWriteGeneration(
+ 		nativeCapacity, requiredNativeSize, requiredMetadataSize, generation);
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
+index b6d3fd92..64b9c8fc 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
+@@ -950,6 +950,14 @@ public:
+ 	                                          MVKSmallVector<uint64_t, 32>& table,
+ 	                                          MVKSmallVector<id<MTLResource>, 16>& resources,
+ 	                                          MVKSmallVector<id<MTLAccelerationStructure>, 16>& instances);
++	/** The reference of an instance structure of nothing, which every ray misses: what a null or unknown address finds. */
++	id<MTLBuffer> getEmptyAccelerationStructureReference(id<MTLAccelerationStructure>* accelerationStructure);
++	/** What TLAS instance conversion met (MVKAccelerationStructureStats), which its kernels count into. */
++	id<MTLBuffer> getAccelerationStructureStatsBuffer();
++	/** METALSHARP_TRACE=rt: logs what instance conversion met since the last call, when it met something new. */
++	void logAccelerationStructureStats();
++	/** METALSHARP_TRACE=rt: a bottom-level build's triangle geometry, and whether its vertices were repacked for Metal. */
++	void noteAccelerationStructureGeometry(VkFormat format, uint64_t offset, uint32_t stride, bool repacked);
+ 	bool usesIndirectAccelerationStructureInstanceDescriptors() const;
+ 	MTLAccelerationStructureInstanceDescriptorType getAccelerationStructureInstanceDescriptorType() const;
+ 	NSUInteger getAccelerationStructureInstanceDescriptorSize() const;
+@@ -1339,6 +1347,17 @@ protected:
+ 	MVKLiveResourceSet _liveResources;
+ 	std::mutex _rezLock;
+ 	std::mutex _accelerationStructureDescriptorLock;
++	std::mutex _emptyAccelerationStructureLock;
++	id<MTLAccelerationStructure> _emptyAccelerationStructure = nil;
++	id<MTLBuffer> _emptyAccelerationStructureReference = nil;
++	bool _emptyAccelerationStructureTried = false;
++	std::mutex _accelerationStructureStatsLock;
++	id<MTLBuffer> _accelerationStructureStats = nil;
++	uint64_t _rtInstances = 0, _rtNullStructures = 0, _rtUnknownStructures = 0, _rtLogs = 0;
++	double _rtLastLogMS = 0;
++	std::atomic<uint64_t> _rtTriangleGeometries {0}, _rtRepackedGeometries {0};
++	std::atomic<uint64_t> _rtLastRepack {0};	// format << 40 | stride << 8 | offset & 0xff of the last repacked geometry
++	std::atomic<uint64_t> _rtFormats {0};		// the first vertex format and stride seen: format << 32 | stride
+ 	std::mutex _sem4Lock;
+     std::mutex _perfLock;
+ 	std::mutex _vizLock;
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
+index 9977d8fc..477d39b8 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
+@@ -4711,8 +4711,8 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+     MVKImage* mvkImg = (swapchainInfo)
+         ? new MVKPeerSwapchainImage(this, pCreateInfo, (MVKSwapchain*)swapchainInfo->swapchain, uint32_t(-1))
+         : new MVKImage(this, pCreateInfo);
+-	MVK_MS_TRACE(Resource, "vkCreateImage type %d, format %d, %ux%ux%u, %u mips, %u layers, %d samples, tiling %d, usage %#x, flags %#x: %p, %s",
+-				 pCreateInfo->imageType, pCreateInfo->format, pCreateInfo->extent.width, pCreateInfo->extent.height,
++	MVK_MS_TRACE(Resource, "vkCreateImage type %d, format %d (mtl %d), %ux%ux%u, %u mips, %u layers, %d samples, tiling %d, usage %#x, flags %#x: %p, %s",
++				 pCreateInfo->imageType, pCreateInfo->format, (int)mvkImg->getMTLPixelFormat(), pCreateInfo->extent.width, pCreateInfo->extent.height,
+ 				 pCreateInfo->extent.depth, pCreateInfo->mipLevels, pCreateInfo->arrayLayers, pCreateInfo->samples,
+ 				 pCreateInfo->tiling, pCreateInfo->usage, pCreateInfo->flags, mvkImg, mvkVkResultName(mvkImg->getConfigurationResult()));
+ 	return addImage(mvkImg);
+@@ -5322,6 +5322,148 @@ static uint64_t mvkAccelerationStructureAddressHash(uint64_t value) {
+ 	return value ^ (value >> 31);
+ }
+ 
++bool encodeAccelerationStructureReference(id<MTLDevice> device,
++                                          id<MTLBuffer> referenceBuffer,
++                                          id<MTLAccelerationStructure> accelerationStructure,
++                                          id<MTLBuffer> instanceMetadataBuffer);
++
++// Built once, on a queue of its own, the first time a table needs it.
++id<MTLBuffer> MVKDevice::getEmptyAccelerationStructureReference(id<MTLAccelerationStructure>* accelerationStructure) {
++	std::lock_guard<std::mutex> lock(_emptyAccelerationStructureLock);
++	if (!_emptyAccelerationStructureTried) {
++		_emptyAccelerationStructureTried = true;
++		@autoreleasepool {
++			id<MTLDevice> mtlDevice = _physicalDevice->getMTLDevice();
++			NSUInteger instanceSize = getAccelerationStructureInstanceDescriptorSize();
++			MTLInstanceAccelerationStructureDescriptor* descriptor = [MTLInstanceAccelerationStructureDescriptor descriptor];
++			descriptor.instanceDescriptorType = getAccelerationStructureInstanceDescriptorType();
++			descriptor.instanceCount = 0;
++			// Metal wants a buffer of instances also when it reads none.
++			descriptor.instanceDescriptorBuffer = [[mtlDevice newBufferWithLength:instanceSize
++			                                                              options:MTLResourceStorageModePrivate] autorelease];
++			descriptor.instanceDescriptorStride = instanceSize;
++			if (!usesIndirectAccelerationStructureInstanceDescriptors()) { descriptor.instancedAccelerationStructures = @[]; }
++			MTLAccelerationStructureSizes sizes = [mtlDevice accelerationStructureSizesWithDescriptor:descriptor];
++			id<MTLAccelerationStructure> structure =
++				[mtlDevice newAccelerationStructureWithSize:std::max<NSUInteger>(sizes.accelerationStructureSize, 256)];
++			id<MTLBuffer> scratch = [[mtlDevice newBufferWithLength:std::max<NSUInteger>(sizes.buildScratchBufferSize, 256)
++			                                                options:MTLResourceStorageModePrivate] autorelease];
++			id<MTLBuffer> reference = [mtlDevice newBufferWithLength:256 options:MTLResourceStorageModeShared];
++			id<MTLCommandQueue> queue = [[mtlDevice newCommandQueue] autorelease];
++			id<MTLCommandBuffer> commandBuffer = [queue commandBuffer];
++			id<MTLAccelerationStructureCommandEncoder> encoder = [commandBuffer accelerationStructureCommandEncoder];
++			bool built = structure && scratch && reference && commandBuffer && encoder;
++			if (built) {
++				[encoder buildAccelerationStructure:structure descriptor:descriptor scratchBuffer:scratch scratchBufferOffset:0];
++				[encoder endEncoding];
++				[commandBuffer commit];
++				[commandBuffer waitUntilCompleted];
++				std::memset(reference.contents, 0, reference.length);
++				built = commandBuffer.status == MTLCommandBufferStatusCompleted &&
++					encodeAccelerationStructureReference(mtlDevice, reference, structure, nil);
++			} else if (encoder) {
++				[encoder endEncoding];
++			}
++			if (built) {
++				_emptyAccelerationStructure = structure;
++				_emptyAccelerationStructureReference = reference;
++				makeResident(structure);
++				makeResident(reference);
++			} else {
++				reportWarning(VK_ERROR_INITIALIZATION_FAILED,
++					"The empty acceleration structure for null and unknown addresses could not be built.");
++				[structure release];
++				[reference release];
++			}
++		}
++	}
++	if (accelerationStructure) { *accelerationStructure = _emptyAccelerationStructure; }
++	return _emptyAccelerationStructureReference;
++}
++
++struct MVKAccelerationStructureStats {
++	uint32_t instances, nullStructures, unknownStructures, reserved;
++	uint64_t unknownAddresses[8];
++};
++
++id<MTLBuffer> MVKDevice::getAccelerationStructureStatsBuffer() {
++	std::lock_guard<std::mutex> lock(_accelerationStructureStatsLock);
++	if (!_accelerationStructureStats) {
++		_accelerationStructureStats = [_physicalDevice->getMTLDevice() newBufferWithLength:sizeof(MVKAccelerationStructureStats)
++		                                                                           options:MTLResourceStorageModeShared];
++		if (_accelerationStructureStats) {
++			std::memset(_accelerationStructureStats.contents, 0, sizeof(MVKAccelerationStructureStats));
++			makeResident(_accelerationStructureStats);
++		}
++	}
++	return _accelerationStructureStats;
++}
++
++void MVKDevice::noteAccelerationStructureGeometry(VkFormat format, uint64_t offset, uint32_t stride, bool repacked) {
++	_rtTriangleGeometries.fetch_add(1, std::memory_order_relaxed);
++	uint64_t none = 0;
++	_rtFormats.compare_exchange_strong(none, (uint64_t(format) << 32) | stride, std::memory_order_relaxed);
++	if (repacked) {
++		_rtRepackedGeometries.fetch_add(1, std::memory_order_relaxed);
++		_rtLastRepack.store((uint64_t(format) << 40) | (uint64_t(stride) << 8) | (offset & 0xff), std::memory_order_relaxed);
++	}
++}
++
++void MVKDevice::logAccelerationStructureStats() {
++	if ( !(mvkMSTraceMask() & kMVKMSTraceRT) ) { return; }
++	MVKAccelerationStructureStats stats;
++	{
++		std::lock_guard<std::mutex> lock(_accelerationStructureStatsLock);
++		if (!_accelerationStructureStats) { return; }
++		auto* live = (MVKAccelerationStructureStats*)_accelerationStructureStats.contents;
++		stats = *live;
++		// Counted again from zero, so that the addresses are of this period (a kernel running now may be lost).
++		std::memset(live, 0, sizeof(*live));
++	}
++	_rtInstances += stats.instances;
++	_rtNullStructures += stats.nullStructures;
++	_rtUnknownStructures += stats.unknownStructures;
++	double now = mvkMSTraceTimeMS();
++	// Every period with unknown structures, at most once a second; otherwise a summary every 10 s.
++	if (stats.unknownStructures ? now - _rtLastLogMS < 1000 : now - _rtLastLogMS < 10000) { return; }
++	_rtLastLogMS = now;
++	FILE* out = mvkMSTraceStream();
++	fprintf(out, "[%9.1f ms] rt: TLAS instances %u (total %llu), null BLAS %u (total %llu), unknown BLAS %u (total %llu)\n",
++			now, stats.instances, (unsigned long long)_rtInstances, stats.nullStructures,
++			(unsigned long long)_rtNullStructures, stats.unknownStructures, (unsigned long long)_rtUnknownStructures);
++	uint64_t formats = _rtFormats.load(std::memory_order_relaxed), last = _rtLastRepack.load(std::memory_order_relaxed);
++	fprintf(out, "[%9.1f ms] rt: BLAS triangle geometries %llu (first: VkFormat %llu, stride %llu), vertices repacked for Metal %llu",
++			now, (unsigned long long)_rtTriangleGeometries.load(std::memory_order_relaxed), (unsigned long long)(formats >> 32),
++			(unsigned long long)(formats & 0xffffffff), (unsigned long long)_rtRepackedGeometries.load(std::memory_order_relaxed));
++	if (last) {
++		fprintf(out, " (last: VkFormat %llu, stride %llu, offset %% 256 = %llu)", (unsigned long long)(last >> 40),
++				(unsigned long long)((last >> 8) & 0xffffffff), (unsigned long long)(last & 0xff));
++	}
++	fprintf(out, "\n");
++	if (stats.unknownStructures && _rtLogs++ < 200) {
++		MVKSmallVector<MVKAccelerationStructure*, 16> structures;
++		retainGPUAddressableAccelerationStructures(structures);
++		for (uint32_t i = 0; i < std::min(stats.unknownStructures, 8u); i++) {
++			uint64_t address = stats.unknownAddresses[i];
++			const char* what = "no acceleration structure has this address";
++			for (auto* structure : structures) {
++				if (structure->getDeviceAddress() != address) { continue; }
++				auto* generation = structure->retainCurrentGeneration();
++				what = generation ? "a structure with a built generation now (built after the conversion was encoded?)"
++				                  : "a structure with no built generation";
++				if (generation) { generation->release(); }
++				break;
++			}
++			VkDeviceSize offset = 0;
++			MVKBuffer* buffer = getBufferAtAddress(address, offset);
++			fprintf(out, "    unknown BLAS %#llx: %s; %s %llu\n", (unsigned long long)address, what,
++					buffer ? "in a buffer at offset" : "in no buffer", (unsigned long long)offset);
++		}
++		for (auto* structure : structures) { structure->release(); }
++	}
++	fflush(out);
++}
++
+ void MVKDevice::getAccelerationStructureAddressTable(
+ 	MVKCommandEncoder* commandEncoder,
+ 	MVKSmallVector<uint64_t, 32>& table,
+@@ -5359,9 +5501,9 @@ static uint64_t mvkAccelerationStructureAddressHash(uint64_t value) {
+ 				instances.push_back(native);
+ 			}
+ 			commandEncoder->retainAccelerationStructureGeneration(generation);
+-			if (mapped) {
+-				candidates.push_back({ address, referenceAddress });
+-			}
++			// Every structure, so that a miss is an address that has none: a structure that is not mapped is its
++			// own reference.
++			candidates.push_back({ address, mapped ? referenceAddress : address });
+ 		} else if (generation) {
+ 			generation->release();
+ 		}
+@@ -5385,9 +5527,17 @@ static uint64_t mvkAccelerationStructureAddressHash(uint64_t value) {
+ 	size_t requiredCapacity = entries.size() * 2;
+ 	size_t capacity = 1;
+ 	while (capacity < requiredCapacity) { capacity *= 2; }
+-	table.assign((capacity + 1) * 2, 0);
++	// The header, the slots, then the reference that a null or unknown address finds.
++	table.assign((capacity + 2) * 2, 0);
+ 	table[0] = capacity - 1;
+ 	table[1] = entries.size();
++	id<MTLAccelerationStructure> emptyAccelerationStructure = nil;
++	id<MTLBuffer> emptyReference = getEmptyAccelerationStructureReference(&emptyAccelerationStructure);
++	if (emptyReference) {
++		table[(capacity + 1) * 2 + 1] = emptyReference.gpuAddress;
++		addResource(emptyReference);
++		addResource((id<MTLResource>)emptyAccelerationStructure);
++	}
+ 	for (const auto& entry : entries) {
+ 		size_t slot = mvkAccelerationStructureAddressHash(entry.address) &
+ 			(capacity - 1);
+@@ -6964,6 +7114,12 @@ static void mvkUnregisterLiveDevice(MVKDevice* device) {
+ }
+ 
+ MVKDevice::~MVKDevice() {
++	removeResidency(_emptyAccelerationStructure);
++	removeResidency(_emptyAccelerationStructureReference);
++	[_emptyAccelerationStructure release];
++	[_emptyAccelerationStructureReference release];
++	removeResidency(_accelerationStructureStats);
++	[_accelerationStructureStats release];
+ 	for (auto& entry : _metalFXScalers) {
+ 		[entry.second.scaler release];
+ 		[entry.second.fence release];
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
+index 553335b7..5350e96c 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
+@@ -2583,6 +2583,26 @@ static void signalAndUntrack(const MVKSwapchainSignaler& signaler) {
+     for (uint8_t planeIndex = beginPlaneIndex; planeIndex < endPlaneIndex; planeIndex++) {
+         _planes.push_back(new MVKImageViewPlane(this, planeIndex, mtlPixFmtOfPlane[planeIndex], pCreateInfo));
+     }
++
++	// METALSHARP_TRACE=resource: what a shader reading this view gets: its Metal format, texture type, mips and
++	// layers, and the swizzle asked for and the one applied (native: the texture view's; shader: emulated).
++	if (MVK_MS_TRACE_ON(Resource) && !_planes.empty()) {
++		auto* p = _planes[0];
++		const auto& c = pCreateInfo->components;
++		const auto& s = p->_componentSwizzle;
++		MVK_MS_TRACE(Resource, "vkCreateImageView %p of image %p (format %d, mtl %d, type %d): view type %d, format %d -> mtl %d "
++					 "(%s), mtl type %lu, aspect %#x, mips %u+%u, layers %u+%u, usage %#x, swizzle asked %d%d%d%d applied %d%d%d%d %s, "
++					 "metal view %d, %s",
++					 this, _image, _image->getVkFormat(), (int)_image->getMTLPixelFormat(), (int)_image->getImageType(),
++					 pCreateInfo->viewType, pCreateInfo->format, (int)p->_mtlPixFmt,
++					 p->_mtlPixFmt == getPixelFormats()->getMTLPixelFormat(pCreateInfo->format) ? "direct" : "substituted",
++					 (unsigned long)_mtlTextureType, _subresourceRange.aspectMask,
++					 _subresourceRange.baseMipLevel, _subresourceRange.levelCount,
++					 _subresourceRange.baseArrayLayer, _subresourceRange.layerCount, _usage,
++					 c.r, c.g, c.b, c.a, s.r, s.g, s.b, s.a,
++					 p->_useNativeSwizzle ? "native" : p->_useShaderSwizzle ? "shader" : "none",
++					 p->_useMTLTextureView, mvkVkResultName(getConfigurationResult()));
++	}
+ }
+ 
+ // Memory detached in destructor too, as a fail-safe.
+@@ -2817,6 +2837,17 @@ static MSLSamplerYCbCrRange getSpvSamplerYcbcrRangeFromVkSamplerYcbcrRange(VkSam
+ 	device->getLiveResources().add(_mtlSamplerState);
+ 
+ 	initConstExprSampler(pCreateInfo);
++
++	// METALSHARP_TRACE=resource: every sampler's state (filters, mip mode, addressing, LOD range and bias,
++	// anisotropy, comparison, border, reduction) and whether Metal made it.
++	MVK_MS_TRACE(Resource, "vkCreateSampler %p: mag %d min %d mip %d, address %d %d %d, lod bias %g min %g max %g, "
++				 "aniso %d (%g), compare %d (op %d), border %d, unnormalized %d, reduction emulated %#x, const expr %d, mtl %p",
++				 this, pCreateInfo->magFilter, pCreateInfo->minFilter, pCreateInfo->mipmapMode,
++				 pCreateInfo->addressModeU, pCreateInfo->addressModeV, pCreateInfo->addressModeW,
++				 pCreateInfo->mipLodBias, pCreateInfo->minLod, pCreateInfo->maxLod,
++				 pCreateInfo->anisotropyEnable, pCreateInfo->maxAnisotropy, pCreateInfo->compareEnable, pCreateInfo->compareOp,
++				 pCreateInfo->borderColor, pCreateInfo->unnormalizedCoordinates, _emulatedReductionMode,
++				 _requiresConstExprSampler, _mtlSamplerState);
+ }
+ 
+ static MSLSamplerMipFilter getSpvMipFilterFromVkMipMode(VkSamplerMipmapMode vkMipMode) {
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+index b2e4a98a..205833f2 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+@@ -3781,6 +3781,11 @@ static bool mvkVertexFetchLayout(VkFormat format, MVK_spirv_cross::MSLShaderVari
+ 
+ 	_module = getOrCreateShaderModule(_device, pSS, _ownsModule);
+ 	if (_module && _module->isMSC()) { return getMSCFunction(executionModel); }
++	// METALSHARP_TRACE=gpu names a faulted dispatch's shader by this: its module's hash, as in shader dumps
++	// (shader-cs-<hash>.metal).
++	if (_module && !_traceSignpost) {
++		_traceSignpost = [[NSString alloc] initWithFormat: @"SPIR-V cs %016zx", (size_t)_module->getKey().codeHash];	// retained
++	}
+ 
+ 	warnIfUnsupportedRobustnessEnabled(this, pSS);
+ 
+diff --git a/MoltenVK/MoltenVK/Utility/MVKEnvironment.cpp b/MoltenVK/MoltenVK/Utility/MVKEnvironment.cpp
+index e3daf2ab..bca0124f 100644
+--- a/MoltenVK/MoltenVK/Utility/MVKEnvironment.cpp
++++ b/MoltenVK/MoltenVK/Utility/MVKEnvironment.cpp
+@@ -190,7 +190,7 @@ static uint64_t _mvkMSTraceStartNS = 0;
+ static const struct { const char* name; uint32_t mask; } _mvkMSTraceCategories[] = {
+ 	{"shader", kMVKMSTraceShader}, {"present", kMVKMSTracePresent}, {"memory", kMVKMSTraceMemory},
+ 	{"resource", kMVKMSTraceResource}, {"sync", kMVKMSTraceSync}, {"gpu", kMVKMSTraceGPU}, {"cpu", kMVKMSTraceCPU},
+-	{"api", kMVKMSTraceAPI}, {"pass", kMVKMSTracePass}, {"all", ~0u},
++	{"api", kMVKMSTraceAPI}, {"pass", kMVKMSTracePass}, {"rt", kMVKMSTraceRT}, {"all", ~0u},
+ };
+ 
+ static uint64_t mvkMSTraceNowNS() {
+diff --git a/MoltenVK/MoltenVK/Utility/MVKEnvironment.h b/MoltenVK/MoltenVK/Utility/MVKEnvironment.h
+index d5f4e8ed..606c4686 100644
+--- a/MoltenVK/MoltenVK/Utility/MVKEnvironment.h
++++ b/MoltenVK/MoltenVK/Utility/MVKEnvironment.h
+@@ -95,6 +95,7 @@ void mvkSetGlobalConfig(const MVKConfiguration& srcMVKConfig);
+  *   cpu      performance statistics every 600 frames (MVK_CONFIG_PERFORMANCE_TRACKING)
+  *   api      Vulkan call trace with durations (MVK_CONFIG_TRACE_VULKAN_CALLS); +heavy adds thread IDs
+  *   pass     every render pass and present (MVK_DEBUG_PASSES)
++ *   rt       TLAS instance conversion: instances whose BLAS address names no built structure (made inactive)
+  *   all      every category; all+heavy adds every heavy mode
+  * Lines go to <dir>/moltenvk.log (the previous launch's kept as moltenvk.prev.log), where <dir> is
+  * METALSHARP_TRACE_DIR, or <METALSHARP_HOME or ~/.metalsharp>/logs/trace/<exe>, the same folder as VKD3D-Proton's
+@@ -111,6 +112,7 @@ enum : uint32_t {
+ 	kMVKMSTraceCPU      = 1u << 6,
+ 	kMVKMSTraceAPI      = 1u << 7,
+ 	kMVKMSTracePass     = 1u << 8,
++	kMVKMSTraceRT       = 1u << 9,  // ray tracing: TLAS instance conversion (unknown or null structures)
+ };
+ 
+ /** Categories turned on by METALSHARP_TRACE, and those turned on with +heavy. */
+diff --git a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
+index b7afb76f..3dbe6540 100644
+--- a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
++++ b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
+@@ -38,8 +38,11 @@ using namespace metal::raytracing;
+ 
+ template<typename T>
+ static inline device const ulong* spvAccelerationStructureFromAddress(ulong key, T table) {
+-	if (!key) return nullptr;
+-	if (table && table[0].y) {
++	if (!table) return key ? reinterpret_cast<device const ulong*>(key) : nullptr;
++	// After the slots: the reference of a structure of nothing, which every ray misses. Every structure is in the
++	// table, so an address that is not names none (a null one, or one never built).
++	ulong empty = table[table[0].x + 2].y;
++	if (key && table[0].y) {
+ 		ulong mask = table[0].x, hash = key;
+ 		hash = (hash ^ (hash >> 30)) * 0xbf58476d1ce4e5b9ul;
+ 		hash = (hash ^ (hash >> 27)) * 0x94d049bb133111ebul;
+@@ -51,7 +54,7 @@ static inline device const ulong* spvAccelerationStructureFromAddress(ulong key,
+ 			if (!entry.x) break;
+ 		}
+ 	}
+-	return reinterpret_cast<device const ulong*>(key);
++	return reinterpret_cast<device const ulong*>(empty ? empty : key);
+ }
+ )MVKRT";
+ 	return source;

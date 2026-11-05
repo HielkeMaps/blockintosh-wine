@@ -1,0 +1,15 @@
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -320,6 +320,12 @@
+     }
+     /* MoltenVK logs its whole feature list at info level on every instance; keep errors only */
+     setenv( "MVK_CONFIG_LOG_LEVEL", "1", 0 );
++
++    /* Blockintosh Wine: VKD3D-Proton reports feature level 12_2 (DirectX 12 Ultimate) by default. MoltenVK's
++     * experimental ray tracing gives it DXR tier 1.1, the one 12_2 requirement it lacks on Apple GPUs (12_1
++     * otherwise); VKD3D_FEATURE_LEVEL keeps 12_2 where ray tracing is turned off. The environment still decides. */
++    setenv( "MVK_CONFIG_ENABLE_EXPERIMENTAL_RAY_TRACING", "1", 0 );
++    setenv( "VKD3D_FEATURE_LEVEL", "12_2", 0 );
+ 
+     /* default to the WFDXCompat launcher runtime bundled next to Wine's own modules */
+     if (!getenv( "WFDXCOMPAT_RUNTIME_DIR" ) && dll_dir)
