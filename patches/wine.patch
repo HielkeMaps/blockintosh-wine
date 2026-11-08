@@ -1,3 +1,10 @@
+diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
+new file mode 100644
+index 00000000000..cd5ac039d67
+--- /dev/null
++++ b/BLOCKINTOSH_VERSION
+@@ -0,0 +1 @@
++2.0
 diff --git a/configure b/configure
 index f2aed53dfa1..c1eab014f42 100755
 --- a/configure
@@ -498,10 +505,3 @@ index a1e1a502fb3..6370ae8ae67 100644
          macdrv_set_window_mask(data->cocoa_window, rect);
          data->fullscreen = fullscreen;
      }
-diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
-new file mode 100644
-index 00000000000..d3827e75a5c
---- /dev/null
-+++ b/BLOCKINTOSH_VERSION
-@@ -0,0 +1 @@
-+1.0

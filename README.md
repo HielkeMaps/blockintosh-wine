@@ -1,25 +1,32 @@
 # Blockintosh Wine
 
-The Wine runtime for [Blockintosh](https://github.com/multision/BedrockOnMacOS) on Apple silicon: Wine 11.20
-(fd0fa901) from MetalSharp Wine 5.0, with Blockintosh's window and input patches, running x86-64 Minecraft
-Bedrock through FEX, with:
+The Wine runtimes for [Blockintosh](https://github.com/multision/BedrockOnMacOS): MetalSharp Wine 6.0 with
+Blockintosh's window, input and game host patches, cut down to what Minecraft Bedrock needs. Two builds:
 
-- **DirectX 12 ray tracing** on VKD3D-Proton and MoltenVK (Minecraft's Ray Traced mode, RTX resource packs)
-- **DLSS** through MetalFX's temporal scaler, rendering at Performance scale by default
-  (`METALSHARP_DLSS_SCALE`)
-- Mullion (DXMT) and WineMetalGL as in MetalSharp Wine
+- **arm64 (FEX)**, `Blockintosh Wine.app`: Wine 11.20 for Apple silicon, running x86-64 Minecraft Bedrock through
+  FEX, with
+  - **DirectX 12 ray tracing** on VKD3D-Proton-MacOS 5.3 and MoltenVK (Minecraft's Ray Traced mode, RTX resource
+    packs)
+  - **DLSS** through MetalFX's temporal scaler, rendering at Performance scale by default (`METALSHARP_DLSS_SCALE`)
+  - Mullion and WineMetalGL as in MetalSharp Wine 6.0
+- **x86_64 (Rosetta)**, `Blockintosh Wine x86_64.app`: MetalSharp Wine 6.0's x86_64 Wine 11.17, with
+  - **D3DMetal**: Apple's Direct3D 12 and 11 from Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and
+    Apple-signed, with Apple's `nvngx-on-metalfx` for DLSS
+  - Mullion (Direct3D 12, 11, 10), the VKD3D / DXVK lane (VKD3D-Proton-MacOS 5.3, ray tracing, DLSS on MetalFX)
+    and WineMetalGL
 
-## 1.0
+## 2.0
 
-The [v1.0 release](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v1.0) is
-`Blockintosh-Wine-1.0-arm64.zip`:
+The [v2.0 release](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v2.0):
 
 | | |
 |---|---|
-| `Blockintosh Wine.app` | the runtime, signed with a Developer ID and the provisioning profile that grants FEX's cross-architecture entitlement |
-| `MinecraftFEXGameHost.app`, `MinecraftPreviewFEXGameHost.app` | Blockintosh's arm64 game hosts for this runtime, signed the same way: the runtime's loader starts a host with 4K pages, which macOS allows only for an entitled binary |
+| `Blockintosh-Wine-2.0-arm64.zip` | `Blockintosh Wine.app`, signed with a Developer ID and the provisioning profile that grants FEX's cross-architecture entitlement, and `MinecraftFEXGameHost.app` / `MinecraftPreviewFEXGameHost.app`, Blockintosh's arm64 game hosts for it, signed the same way (the runtime's loader starts a host with 4K pages, which macOS allows only for an entitled binary) |
+| `Blockintosh-Wine-2.0-x86_64.zip` | `Blockintosh Wine x86_64.app`, signed with a Developer ID, and `MinecraftGameHost.app` / `MinecraftPreviewGameHost.app`, Blockintosh's x86_64 game hosts for it |
+| `SHA256SUMS` | checksums of both |
 
-Requires macOS 15 or later on Apple silicon.
+Both need macOS 15 or later on Apple silicon. The arm64 build needs macOS 26.4 or later for 32-bit x86 programs;
+the x86_64 build needs Rosetta 2.
 
 ### Install into Blockintosh
 
@@ -29,54 +36,59 @@ In a BedrockOnMacOS checkout whose `sources.lock.json` pins this release (`block
 python3 scripts/install-metalsharp.py
 ```
 
-downloads the release with the GitHub CLI (`gh`, signed in with access to this repository), or
+downloads the arm64 release with the GitHub CLI (`gh`, signed in with access to this repository), or
 
 ```bash
-python3 scripts/install-metalsharp.py --archive ~/Downloads/Blockintosh-Wine-1.0-arm64.zip
+python3 scripts/install-metalsharp.py --archive ~/Downloads/Blockintosh-Wine-2.0-arm64.zip
 ```
 
 installs a downloaded zip. It checks the zip's SHA-256, puts the runtime in
-`artifacts/runtime/engines/blockintosh-wine-1.0-arm64` (the app, with `bin`, `lib`, `share`, `libexec` and its
+`artifacts/runtime/engines/blockintosh-wine-2.0-arm64` (the app, with `bin`, `lib`, `share`, `libexec` and its
 record linked relative to it) and the hosts in `artifacts/`, where they find the runtime by a relative path and
-check its `ntdll.so`.
+check its `ntdll.so`. The x86_64 build goes in `artifacts/runtime/engines/blockintosh-wine-2.0-x86_64` the same
+way (`build_runtime.install_runtime_app`), its hosts in `artifacts/`.
 
-A new Wine prefix needs nothing else: Wine's first boot puts the signed NGX core in `system32`, and the first
-DirectX call on the VKD3D lane with DLSS or RTX on registers it (NVIDIA's NGXCore registry values) and trusts its
-certificate.
+Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select mcSoda's:
+`CX_ACTIVE_GRAPHICS_BACKEND=d3dmetal` (with `WINE_GPTK_LIBD3DSHARED_PATH` naming a D3DMetal's
+`external/libd3dshared.dylib`, here one of `share/metalsharp/runtime/d3dmetal-gptk3` and
+`d3dmetal-gptk4-beta3`) or `dxmt` (Mullion). `GRAPHICS_BACKEND=vkd3d` selects the VKD3D / DXVK lane.
 
-## What changed from MetalSharp Wine 5.0
+## What changed from 1.0
 
-- **Wine** (`patches/wine.patch`): Blockintosh's window/input parity and host/MetalFX loader patches
-  (from BedrockOnMacOS `patches/metalsharp5`), VKD3D-Proton at feature level 12_2 by default
-  (`patches/0001-default-vkd3d-feature-level-12_2.patch`), and the build string
-  `wine-11.20-… (Blockintosh Wine 1.0)` (`BLOCKINTOSH_VERSION`).
-- **MoltenVK** (`patches/moltenvk.patch`):
-  - acceleration-structure copies (compaction, clones) get Metal memory of their own: placed in the app's,
-    a compacted BLAS ran past the size the app was told into the next one, breaking chunks (missing or wrong
-    geometry, mirror-like materials) and hanging traversal
-  - null and unknown BLAS addresses in TLAS instances and ray queries find an empty structure instead of
-    faulting the GPU
-  - BLAS vertices Metal can't read in place (offsets or strides that aren't multiples of 4, stride 0) are
-    repacked
-  - trace categories `rt` and `resource` (off unless `METALSHARP_TRACE` names them)
-- **VKD3D-Proton** (`patches/vkd3d-proton.patch`): a null RTAS descriptor stores its address, not the
-  descriptor's location; ray-query SPIR-V falls back to SPIRV-Cross; resource and descriptor tracing.
-- **NGX core** (`patches/vkd3d-proton-macos-ngx.patch`): `METALSHARP_DLSS_SCALE` sets the render scale for every
-  DLSS mode (a mode name or 0.25–1).
-- **WineMetalGL** (`patches/winemetalgl.patch`): pixel formats report 32 colour bits, so Minecraft's OpenGL probe
-  finds one instead of retrying forever.
+- **Base**: MetalSharp Wine 6.0 (5.0 before). On the arm64 build that brings FEX's x86 accuracy work
+  (undefined flags as Intel leaves them, x87 state across exceptions, debug-register breakpoints, execute faults
+  at the first unfetchable byte, re-translation of code rewritten through another view, a suspend that reaches
+  threads spinning in conditional loops), faster x86 callbacks through FEX's call-ret stack and faster cold
+  starts. See the [MetalSharp Wine 6.0 notes](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v6.0).
+- **Graphics**: VKD3D-Proton-MacOS 5.3 (from 5.0) with the Metal Shader Converter bridge, Mullion f5dad40e and
+  WineMetalGL 3.9.0, as MetalSharp Wine 6.0 ships them. Blockintosh 1.0's MoltenVK, VKD3D-Proton, NGX core and
+  WineMetalGL patches are part of those releases now (VKD3D-Proton-MacOS 157453a, WineMetalGL #87), so this
+  repository no longer carries them.
+- **The x86_64 build** is new.
+- **Wine** (`patches/wine.patch`, arm64; `patches/wine-x86_64.patch`, x86_64): Blockintosh's window/input parity
+  and host/MetalFX loader patches (BedrockOnMacOS `patches/metalsharp5`), VKD3D-Proton at feature level 12_2 by
+  default (`patches/0001-default-vkd3d-feature-level-12_2.patch`) and the build string
+  `wine-… (Blockintosh Wine 2.0)`. Ported to the x86_64 Wine:
+  - its D3DMetal code already defines `WineMetalLayer`, so the patch uses that one
+  - the host chain through `start.exe` is arm64's; under Rosetta Blockintosh runs its host directly, so a process
+    with `BOM_GAME_HOST_EXEC` is the launched game (its GPU, DLSS and saved resolution)
+  - `CX_ACTIVE_GRAPHICS_BACKEND` and `WINE_GPTK_LIBD3DSHARED_PATH` stand in for `GRAPHICS_BACKEND` and
+    `D3DMETAL_RUNTIME_DIR`
 
 `patches/BASES.txt` lists the commit each patch applies to.
 
 ## Building
 
-`scripts/build-blockintosh-wine.py` builds `Blockintosh Wine.app` from an integrated stage (the
-metalsharp-wine-5.0-arm64 release with the patched `ntdll.so`, `winemac.so` and graphics libraries swapped in):
-it removes what Minecraft doesn't use, strips debug info, adds the icon and signs it. Signing needs a Developer
-ID and a provisioning profile with the cross-architecture entitlement for the bundle ID `com.metalsharp.wine`.
-`scripts/test-wineboot.sh` creates a fresh prefix with a time limit; `scripts/run-probe.sh` runs a probe in one.
+`scripts/build-blockintosh-wine.py --arch arm64|x86_64` builds the app from the MetalSharp Wine 6.0 release
+(the `metalsharp-wine-6.0-arm64.tar.xz` folder, or `MetalSharp-Wine-x86_64.app` from
+`MetalSharp-Wine-6.0-x86_64.zip`) with `ntdll.so` and `winemac.so` built from the patched source swapped in: it
+removes what Minecraft doesn't use (.NET, web pages, Steam, Unity/FNA/XNA, launcher shims, MetalSharp's tools,
+the compilers), strips debug info (D3DMetal and the signed NGX cores are left as they are), adds the icon and signs
+it. Signing the arm64 app needs a Developer ID and a provisioning profile with the cross-architecture entitlement
+for the bundle ID `com.metalsharp.wine`; the x86_64 app needs only the Developer ID. `scripts/test-wineboot.sh`
+creates a fresh prefix with a time limit; `scripts/run-probe.sh` runs a probe in one.
 
 ## Licenses
 
-Wine and VKD3D-Proton are LGPL 2.1; MoltenVK is Apache 2.0; FEX is MIT. Each component's license is in
-`Blockintosh Wine.app/Contents/share/licenses`.
+Wine and VKD3D-Proton are LGPL 2.1; MoltenVK is Apache 2.0; FEX is MIT; D3DMetal is under Apple's license. Each
+component's license is in the app's `Contents/share/licenses`.

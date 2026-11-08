@@ -1,68 +1,139 @@
 #!/usr/bin/env python3
-"""Build Blockintosh Wine.app: Blockintosh's patched MetalSharp Wine 5.0, cut down to what
-Minecraft Bedrock needs (WineMetalGL, VKD3D-Proton and Mullion, each with its NGX/NVAPI and
-MetalFX pieces), stripped of debug info, with the Blockintosh icon, signed locally.
+"""Build Blockintosh Wine 2.0: Blockintosh's patched MetalSharp Wine 6.0, cut down to what Minecraft Bedrock
+needs, stripped of debug info, with the Blockintosh icon, signed locally. Two builds:
 
-Input is the integrated stage: the verified metalsharp-wine-5.0-arm64 release with Blockintosh's
-ntdll.so and winemac.so (patches/metalsharp5 in BedrockOnMacOS) built from Wine fd0fa901 and
-swapped in, as BedrockOnMacOS/scripts/build-metalsharp5-runtime.py does. Its ntdll.so also has
-patches/0001-default-vkd3d-feature-level-12_2.patch: VKD3D-Proton reports feature level 12_2 by default
-(MoltenVK's experimental ray tracing on, VKD3D_FEATURE_LEVEL=12_2), unless the environment says otherwise.
+--arch arm64 (default): `Blockintosh Wine.app`, Wine 11.20 for Apple silicon with x86 code run by FEX. Input is
+  the metalsharp-wine-6.0-arm64 release (the relocatable tar.xz), with ntdll.so and winemac.so built from
+  MetalSharp Wine's source/wine (702b230e88d) with patches/wine.patch (BedrockOnMacOS patches/metalsharp5 0001 and
+  0002, patches/0001-default-vkd3d-feature-level-12_2.patch and the version string) swapped in. Graphics:
+  VKD3D-Proton-MacOS 5.3 (MoltenVK, Metal Shader Converter, NGX core and NVAPI for DLSS on MetalFX), Mullion and
+  WineMetalGL, as MetalSharp Wine 6.0 ships them.
 
-The app follows MetalSharp-Wine's scripts/sign-app.sh: Mach-O tools in Contents/MacOS (bin links
-there), the inner loader in its own wine.app, and the bundle ID com.metalsharp.wine, because the
-cross-architecture entitlement FEX needs is granted only through the MetalSharp Wine
-provisioning profile, which is tied to that ID.
+--arch x86_64: `Blockintosh Wine x86_64.app`, MetalSharp's x86_64 Wine 11.17 (WineForge, 5d534bac) under
+  Rosetta 2. Input is the MetalSharp-Wine-x86_64.app of the MetalSharp-Wine-6.0-x86_64.zip release, with ntdll.so
+  and winemac.so built from that source with patches/wine-x86_64.patch (the same Blockintosh changes, ported)
+  swapped in. Graphics: Apple's D3DMetal (Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and Apple-signed),
+  Mullion, the VKD3D / DXVK lane (VKD3D-Proton-MacOS 5.3 with DLSS on MetalFX) and WineMetalGL.
+
+The arm64 app follows MetalSharp-Wine's scripts/sign-app.sh: Mach-O tools in Contents/MacOS (bin links there), the
+inner loader in its own wine.app, and the bundle ID com.metalsharp.wine, because the cross-architecture entitlement
+FEX needs is granted only through the MetalSharp Wine provisioning profile, which is tied to that ID. The x86_64
+app keeps MetalSharp-Wine-x86_64.app's layout and bundle ID (com.metalsharp.wine.x86_64) and needs no profile.
 """
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import plistlib
-import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT.parent
 FEX_ROOT = Path('/Volumes/AverySSD/MetalSharp-Wine-Arm64-FEX')
-STRIP = FEX_ROOT / 'toolchain/llvm-mingw-20261020-release-orig/bin/llvm-strip'
-BUNDLE_ID = 'com.metalsharp.wine'
-NAME = 'Blockintosh Wine'
+# llvm-mingw built the arm64 build's PE files; MinGW GCC built the x86_64 build's, whose COFF symbol tables llvm-strip
+# rejects, so that build uses GNU strip. Both keep every loaded section byte for byte.
+STRIP = {'arm64': FEX_ROOT / 'toolchain/llvm-mingw-20261020-release-orig/bin/llvm-strip',
+         'x86_64': Path('/opt/homebrew/bin/x86_64-w64-mingw32-strip')}
+VERSION = '2.0'
 ICON = 'Blockintosh-Wine'
-
-# Removed outright. Everything here is either for other programs (Steam, .NET, web pages,
-# launchers), for building Windows code, or documentation. The 32-bit side (i386-windows, with
-# Mullion's and WineMetalGL's) stays: wineboot sets up syswow64 and runs 32-bit helpers.
-REMOVE = [
-    'include',                                   # C headers for building against Wine
-    'share/man', 'share/doc',
-    'share/wine/mono',                           # .NET; Minecraft disables mscoree
-    'share/wine/gecko',                          # web pages (mshtml); Minecraft disables mshtml
-    # share/wine/shadercompilers stays: MetalSharp's wine.inf copies Microsoft's d3dcompiler_47,
-    # dxcompiler and dxil into every new prefix (prefix setup hangs without them), and D3D12 games
-    # compile shaders with them at runtime, ray tracing ones included.
-    # share/metalsharp: MetalSharp's app assets, redistributables and Steam/CEF tools go; its
-    # assets/wine/etc stays (KEEP_IN_METALSHARP_SHARE).
-    'lib/wfdxcompat',                            # launcher compatibility shim (Rockstar, Battle.net)
-    'lib/wine/aarch64-windows/lsteamclient.dll',  # Steam client bridge
-    'lib/wine/aarch64-unix/lsteamclient.so',
-]
-# Wine's ntdll reads winemac.conf from here, and Mullion's mullion.conf sits beside it.
-KEEP_IN_METALSHARP_SHARE = 'assets/wine/etc'
-# The lanes' settings files for DLSS, ray tracing and MetalFX experiments: VKD3D-Proton's vkd3d.conf
-# and its DXGI/D3D11 side's dxvk.conf (the MetalSharp VKD3D-Proton-MacOS install files), put next
-# to mullion.conf.
+# The lanes' settings files for DLSS, ray tracing and MetalFX experiments: VKD3D-Proton's vkd3d.conf and its
+# DXGI/D3D11 side's dxvk.conf (the VKD3D-Proton-MacOS install files), put next to mullion.conf.
 LANE_CONFIGS = ['vkd3d.conf', 'dxvk.conf']
-LANE_CONFIG_SOURCE = Path('/Volumes/AverySSD/MetalSharp-Wine-Arm64-FEX/src/vkd3d-proton/install')
-# DXVK isn't a lane here, but MetalSharp's loader only offers VKD3D when DXVK's d3d11.dll is
-# installed, and Blockintosh's launcher checks its dxgi.dll and d3d11.dll too. Its NGX core and
-# NVAPI stay for DLSS experiments.
-DXVK_KEEP = {'LICENSE', 'LICENSE.dxbc-spirv', 'VERSION', 'x86_64-windows/d3d11.dll', 'x86_64-windows/dxgi.dll',
-             'x86_64-windows/nvngx.dll', 'x86_64-windows/nvapi64.dll'}
-# Only the launcher and wineserver are needed from bin; the rest build or inspect Windows code.
-BIN_KEEP = {'wine-launcher', 'wineserver'}
+LANE_CONFIG_SOURCE = FEX_ROOT / 'src/vkd3d-proton/install'
+BASE = {
+    'metalsharpVersion': '6.0',
+    'sourceCommit': '8c8d270fc38a719876cf9bcf31cf51cd57504bcc',
+    'release': 'https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v6.0',
+    'mullionCommit': 'f5dad40efdc5b66518ac19ba304106deaf7e810c',
+    'vkd3dCommit': '2103382ce251091e23c07aedce9baf355c51bebe',
+    'vkd3dVersion': '5.3',
+}
+
+# What each build removes. Everything here is either for other programs (Steam, .NET, Unity, FNA/XNA, web pages,
+# launchers), for building Windows code, or documentation. The 32-bit side stays: wineboot sets up syswow64 and
+# runs 32-bit helpers.
+ARCHES = {
+    'arm64': {
+        'name': 'Blockintosh Wine',
+        'bundle_id': 'com.metalsharp.wine',
+        'unix': 'aarch64-unix',
+        'wine_version': '11.20',
+        'stage': WORK / 'stage/metalsharp-wine-6.0-arm64',
+        'build': WORK / 'build/wine-driver-6.0',
+        'source': WORK / 'src/wine-6.0',
+        'patch': 'patches/wine.patch',
+        'record': {**BASE, 'wineCommit': '702b230e88d538a2fa77bc3541726fcd7ada8f74',
+                   'fexCommit': 'f7e653decfbdc8e3e69a4792ca23454b734eb8d3',
+                   'archive': 'metalsharp-wine-6.0-arm64.tar.xz',
+                   'archiveSHA256': 'a728f41ef4cd600ea45bbc1e1fd9bb35fb1a0fa4327ca0cfad311738f93160a6'},
+        'remove': [
+            'include',                                   # C headers for building against Wine
+            'share/man', 'share/doc',
+            'share/wine/mono',                           # .NET; Minecraft disables mscoree
+            'share/wine/gecko',                          # web pages (mshtml); Minecraft disables mshtml
+            # share/wine/shadercompilers stays: MetalSharp's wine.inf copies Microsoft's d3dcompiler_47,
+            # dxcompiler and dxil into every new prefix (prefix setup hangs without them), and D3D12 games
+            # compile shaders with them at runtime, ray tracing ones included.
+            'lib/wfdxcompat',                            # launcher compatibility shim (Rockstar, Battle.net)
+            'lib/wine/aarch64-windows/lsteamclient.dll',  # Steam client bridge
+            'lib/wine/i386-windows/lsteamclient.dll',
+            'lib/wine/aarch64-unix/lsteamclient.so',
+        ],
+        # share/metalsharp: MetalSharp's app assets, redistributables and Steam/CEF tools go; assets/wine/etc
+        # stays: Wine's ntdll reads winemac.conf from there, and Mullion's mullion.conf sits beside it.
+        'metalsharp_keep': 'assets/wine/etc',
+        # DXVK isn't a lane here, but MetalSharp's loader only offers VKD3D when DXVK's d3d11.dll is installed,
+        # and Blockintosh's launcher checks its dxgi.dll and d3d11.dll too. Its NGX core and NVAPI stay for DLSS.
+        'dxvk_keep': {'LICENSE', 'LICENSE.dxbc-spirv', 'VERSION', 'x86_64-windows/d3d11.dll',
+                      'x86_64-windows/dxgi.dll', 'x86_64-windows/nvngx.dll', 'x86_64-windows/nvapi64.dll'},
+        # Only the launcher and wineserver are needed from bin; the rest build or inspect Windows code.
+        'bin_keep': {'wine-launcher', 'wineserver'},
+        'strip_pe': ['lib'],
+        'graphics': ['lib/mullion', 'lib/vkd3d-proton', 'lib/dxvk', 'lib/winemetalgl', 'share/licenses'],
+        'graphics_files': ['lib/libMoltenVK.dylib', 'lib/libvulkan.1.dylib', 'lib/libmetalirconverter.dylib',
+                           'lib/libdxbcconverter.dylib', 'share/vulkan/icd.d/MoltenVK_icd.json',
+                           'lib/wine/aarch64-unix/winemetal.so', 'lib/wine/aarch64-unix/win32u.so',
+                           'lib/wine/aarch64-windows/winemetal.dll', 'lib/wine/aarch64-windows/nvapi64.dll',
+                           'lib/wine/aarch64-windows/nvngx.dll', 'lib/wine/aarch64-windows/_nvngx.dll',
+                           'lib/wine/aarch64-windows/libarm64ecfex.dll', 'lib/wine/aarch64-windows/libwow64fex.dll'],
+    },
+    'x86_64': {
+        'name': 'Blockintosh Wine x86_64',
+        'bundle_id': 'com.metalsharp.wine.x86_64',
+        'unix': 'x86_64-unix',
+        'wine_version': '11.17',
+        'stage': WORK / 'stage/metalsharp-wine-6.0-x86_64/MetalSharp-Wine-x86_64.app',
+        'build': WORK / 'build/wine-x86_64',
+        'source': WORK / 'src/wine-x86_64',
+        'patch': 'patches/wine-x86_64.patch',
+        'record': {**BASE, 'wineCommit': '5d534bacbb6327e09aedf95c55ddcacf4b8f9455',
+                   'archive': 'MetalSharp-Wine-6.0-x86_64.zip',
+                   'archiveSHA256': '44b4f08e6af6167c059e64286c72ccfa0d286740648e9efe08bdf1e34c2ae475',
+                   'd3dmetal': {'gptk3': 'share/metalsharp/runtime/d3dmetal-gptk3',
+                                'gptk4-beta3': 'share/metalsharp/runtime/d3dmetal-gptk4-beta3'}},
+        'remove': [
+            'include', 'share/man',
+            'share/mono',                                # .NET; Minecraft disables mscoree
+            'lib/dxvk',                                  # DXVK 1.10 for MetalSharp's own DXVK lane; the VKD3D lane
+                                                         # brings its own (share/metalsharp/vkd3d/dxvk)
+        ],
+        # share/metalsharp: the D3DMetal runtimes, the VKD3D / DXVK lane and the lane settings stay. Unity/Mono,
+        # FNA/XNA, FAudio, Goldberg, Steam, the launcher shims (WFDXCompat), redistributables and MetalSharp's
+        # tools go.
+        'metalsharp_keep_many': ['runtime/d3dmetal-gptk3', 'runtime/d3dmetal-gptk4-beta3', 'vkd3d', 'etc',
+                                 'SOURCES.txt'],
+        'dxvk_keep': None,
+        # wine, wineserver and x87sidecar (the x87 helper the loader starts next to a 32-bit program).
+        'bin_keep': {'wine', 'wineserver', 'x87sidecar'},
+        'strip_pe': ['lib', 'share/metalsharp/vkd3d'],
+        'graphics': ['lib/dxmt', 'lib/winemetalgl', 'lib/moltenvk-vkmt', 'share/metalsharp/vkd3d', 'share/licenses'],
+        'graphics_files': ['lib/wine/x86_64-unix/winemetal.so', 'lib/wine/x86_64-unix/win32u.so',
+                           'lib/wine/x86_64-unix/winevulkan.so'],
+    },
+}
 
 
 def run(*args, **kw):
@@ -75,6 +146,14 @@ def size(path):
 
 def human(n):
     return f'{n / 1048576:.0f} MB' if n < 1 << 30 else f'{n / (1 << 30):.2f} GB'
+
+
+def sha(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def is_pe(path):
@@ -102,26 +181,30 @@ def authenticode_signed(data):
     """Whether a PE carries an Authenticode signature (a security directory entry). Its certificate
     table is appended at the end of the file, which strip drops, and its digest covers the sections, so
     a signed file is left as it is: the NGX cores (nvngx.dll), whose signature DLSS games' NGX loader checks."""
-    import struct
     pe = struct.unpack_from('<I', data, 0x3c)[0]
     magic = struct.unpack_from('<H', data, pe + 24)[0]
     directory = pe + 24 + (112 if magic == 0x20b else 96) + 4 * 8
     return len(data) >= directory + 8 and struct.unpack_from('<II', data, directory)[1] > 0
 
 
-def strip_pe(root):
+def strip_pe(root, skip, strip):
     """Drop DWARF debug sections. Code, data, resources, the ARM64X metadata and Wine's builtin
-    stamp are left byte for byte (checked for every file); signed files are not stripped."""
+    stamp are left byte for byte (checked for every file); signed files are not stripped, nor any file in skip
+    (SHA-256s of Apple's D3DMetal files, which ship unmodified)."""
     count = 0
     for path in sorted(root.rglob('*')):
         if path.is_symlink() or not path.is_file() or not is_pe(path):
             continue
         before = path.read_bytes()
-        if authenticode_signed(before):
+        if authenticode_signed(before) or hashlib.sha256(before).hexdigest() in skip:
             continue
         stamp = before[64:80]
         out = path.with_name(path.name + '.stripped')
-        run(str(STRIP), '--strip-debug', '-o', str(out), str(path))
+        if subprocess.run([str(strip), '--strip-debug', '-o', str(out), str(path)],
+                          capture_output=True).returncode:
+            out.unlink(missing_ok=True)
+            print('not stripped (strip failed):', path)
+            continue
         after = out.read_bytes()
         if after[64:80] != stamp:
             out.unlink()
@@ -141,7 +224,7 @@ def dylib_closure(root):
     dylibs = {p.name: p for p in lib.glob('*.dylib')}
     resolve = lambda name: dylibs[name].resolve().name if name in dylibs else None
     roots = [p for p in root.rglob('*') if is_macho(p) and p.parent != lib]
-    roots += [root / 'share/vulkan/icd.d/MoltenVK_icd.json']
+    roots += [p for p in root.rglob('MoltenVK_icd.json')]
     keep, queue = set(), list(roots)
     names = sorted(dylibs, key=len, reverse=True)
     while queue:
@@ -180,19 +263,24 @@ def make_icns(png, resources):
         run('iconutil', '-c', 'icns', str(iconset), '-o', str(resources / (ICON + '.icns')))
 
 
-def info_plist(path, executable, version):
+def info_plist(path, arch, cfg):
+    plist = {
+        'CFBundleIdentifier': cfg['bundle_id'], 'CFBundleExecutable': 'wine',
+        'CFBundleIconFile': ICON, 'CFBundleName': cfg['name'], 'CFBundleDisplayName': cfg['name'],
+        'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': VERSION,
+        'CFBundleVersion': VERSION, 'LSMinimumSystemVersion': '15.0',
+        'CFBundleGetInfoString': f"{cfg['name']} {VERSION} (Wine {cfg['wine_version']}, "
+                                 + ('arm64, FEX' if arch == 'arm64' else 'x86_64, Rosetta')
+                                 + '; based on MetalSharp Wine 6.0)',
+        'LSApplicationCategoryType': 'public.app-category.games',
+    }
+    if arch == 'x86_64':
+        plist['LSArchitecturePriority'] = ['x86_64']
     with open(path, 'wb') as f:
-        plistlib.dump({
-            'CFBundleIdentifier': BUNDLE_ID, 'CFBundleExecutable': executable,
-            'CFBundleIconFile': ICON, 'CFBundleName': NAME, 'CFBundleDisplayName': NAME,
-            'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version,
-            'CFBundleVersion': version, 'LSMinimumSystemVersion': '15.0',
-            'CFBundleGetInfoString': f'{NAME} {version} (Wine 11.20, arm64, FEX; based on MetalSharp Wine 5.0)',
-            'LSApplicationCategoryType': 'public.app-category.games',
-        }, f)
+        plistlib.dump(plist, f)
 
 
-def entitlements(path, team):
+def entitlements(path, team, bundle_id):
     # allow-dyld-environment-variables: under the hardened runtime macOS otherwise drops DYLD_INSERT_LIBRARIES,
     # which Blockintosh uses to give the game its Metal frame-pacing and attachment helpers.
     ents = {k: True for k in ('com.apple.security.cs.allow-jit',
@@ -201,34 +289,36 @@ def entitlements(path, team):
                               'com.apple.security.cs.disable-library-validation',
                               'com.apple.security.cs.allow-dyld-environment-variables')}
     if team:
-        ents.update({'com.apple.application-identifier': f'{team}.{BUNDLE_ID}',
+        ents.update({'com.apple.application-identifier': f'{team}.{bundle_id}',
                      'com.apple.developer.team-identifier': team,
                      'com.apple.developer.cross-architecture-support': True})
     with open(path, 'wb') as f:
         plistlib.dump(ents, f)
 
 
-def sign(app, identity, profile, before_seal=None):
+def sign(app, cfg, identity, profile, loaders, before_seal=None):
     """Inside out: every library and helper, then before_seal() (records that hash signed files), then the
-    two loaders and the app, whose seal covers what before_seal wrote."""
+    loaders and the app, whose seal covers what before_seal wrote. Every executable gets the runtime's
+    entitlements (allow-jit and the rest; the loaders also the provisioning profile's, on arm64)."""
     team = None
     if profile:
         decoded = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i', str(profile)]))
         appid = decoded['Entitlements']['com.apple.application-identifier']
-        if not appid.endswith('.' + BUNDLE_ID):
-            raise RuntimeError(f'profile App ID {appid} does not match {BUNDLE_ID}')
+        if not appid.endswith('.' + cfg['bundle_id']):
+            raise RuntimeError(f"profile App ID {appid} does not match {cfg['bundle_id']}")
         team = appid.split('.', 1)[0]
     work = app.parent
     ent, base = work / 'wine.entitlements', work / 'wine-base.entitlements'
-    entitlements(ent, team)
-    entitlements(base, None)
+    entitlements(ent, team, cfg['bundle_id'])
+    entitlements(base, None, cfg['bundle_id'])
     opts = ['-f', '-s', identity]
     if identity != '-':
         opts += ['--timestamp', '-o', 'runtime']
     contents = app / 'Contents'
-    loader_app = contents / 'lib/wine/aarch64-unix/wine.app'
-    for path in sorted(contents.rglob('*')):
-        if not is_macho(path) or path == contents / 'MacOS/wine' or loader_app in path.parents:
+    for path in sorted(contents.rglob('*'), key=lambda p: -len(p.parts)):
+        if path.suffix == '.framework' and path.is_dir() and not path.is_symlink():
+            continue
+        if not is_macho(path) or any(path == l or l in path.parents for l in loaders):
             continue
         if apple_signed(path):
             continue
@@ -237,151 +327,179 @@ def sign(app, identity, profile, before_seal=None):
         run('codesign', *opts, *extra, str(path), stderr=subprocess.DEVNULL)
     if before_seal:
         before_seal()
-    for target in (loader_app, contents / 'MacOS/wine', app):
+    for target in loaders + [app]:
         run('codesign', *opts, '--entitlements', str(ent), str(target), stderr=subprocess.DEVNULL)
     run('codesign', '--verify', '--strict', '--deep', str(app))
     ent.unlink()
     base.unlink()
 
 
+def remove(path):
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif path.exists() or path.is_symlink():
+        path.unlink()
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--stage', type=Path, default=ROOT / 'stage/metalsharp-wine-5.0-arm64')
-    p.add_argument('--wine-source', type=Path, default=ROOT / 'src/wine')
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--arch', choices=sorted(ARCHES), default='arm64')
+    p.add_argument('--stage', type=Path, help='The MetalSharp Wine 6.0 release, unpacked (default per --arch)')
+    p.add_argument('--build', type=Path, help="Wine build tree with the patched ntdll.so and winemac.so")
     p.add_argument('--icon', type=Path,
                    default=Path('/Volumes/AverySSD/BedrockOnMacOS/sites/blockintosh/dist/assets/blockintosh-icon.png'))
-    p.add_argument('--output', type=Path, default=ROOT / 'dist' / (NAME + '.app'))
+    p.add_argument('--output', type=Path, help='The app to write (default dist/<name>.app)')
     p.add_argument('--identity', default='Developer ID Application: AVERY ALEXANDER FELTS (TQK8H7V7RP)')
-    p.add_argument('--profile', type=Path, default=FEX_ROOT / 'signing/MetalSharp_Wine.provisionprofile')
-    p.add_argument('--version', default='1.0')
-    p.add_argument('--blockintosh', type=Path, default=Path('/Volumes/AverySSD/BedrockOnMacOS'),
-                   help="BedrockOnMacOS checkout whose sources.lock.json record this runtime's is based on")
+    p.add_argument('--profile', type=Path, default=FEX_ROOT / 'signing/MetalSharp_Wine.provisionprofile',
+                   help='arm64 only: the profile granting the cross-architecture entitlement')
     p.add_argument('--skip-removals', action='store_true', help='Keep every file (for bisecting)')
     p.add_argument('--skip-strip', action='store_true', help='Keep debug info (for bisecting)')
-    p.add_argument('--keep', action='append', default=[], help='A REMOVE entry to keep (for bisecting)')
+    p.add_argument('--keep', action='append', default=[], help='A removal to keep (for bisecting)')
     p.add_argument('--skip-dylib-prune', action='store_true', help='Keep every lib/*.dylib (for bisecting)')
     p.add_argument('--keep-metalsharp-share', action='store_true', help='Keep all of share/metalsharp (for bisecting)')
     args = p.parse_args()
-    app = args.output.resolve()
+    arch, cfg = args.arch, ARCHES[args.arch]
+    stage, build = args.stage or cfg['stage'], args.build or cfg['build']
+    app = (args.output or ROOT.parent / 'dist' / (cfg['name'] + '.app')).resolve()
     if app.exists():
         shutil.rmtree(app)
     app.parent.mkdir(parents=True, exist_ok=True)
-    original = size(args.stage)
+    original = size(stage)
+    contents = app / 'Contents'
+    core_built = {'ntdll.so': build / 'dlls/ntdll/ntdll.so', 'winemac.so': build / 'dlls/winemac.drv/winemac.so'}
     with tempfile.TemporaryDirectory(prefix='.blockintosh-wine-', dir=app.parent) as tmp:
-        work = Path(tmp) / 'runtime'
-        run('cp', '-cR', str(args.stage), str(work))
-        for rel in ([] if args.skip_removals else [r for r in REMOVE if r not in args.keep]):
-            target = work / rel
-            if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target)
-            elif target.exists() or target.is_symlink():
-                target.unlink()
+        # work: the runtime's root (bin, lib, share, libexec), as the arm64 release and the x86_64 app's Contents lay it out
+        if arch == 'arm64':
+            work = Path(tmp) / 'runtime'
+            run('cp', '-cR', str(stage), str(work))
+        else:
+            run('cp', '-cR', str(stage), str(app))
+            for leftover in ('_CodeSignature', 'CodeResources'):
+                remove(contents / leftover)
+            work = contents
+        unix = work / 'lib/wine' / cfg['unix']
+        original_core = {name: sha(unix / name) for name in core_built}
+        for name, built in core_built.items():
+            shutil.copy2(built, unix / name)
+
+        removals = [] if args.skip_removals else [r for r in cfg['remove'] if r not in args.keep]
+        for rel in removals:
+            remove(work / rel)
         share = work / 'share/metalsharp'
-        kept = share / KEEP_IN_METALSHARP_SHARE
+        kept = cfg.get('metalsharp_keep_many') or [cfg['metalsharp_keep']]
         if not args.skip_removals and not args.keep_metalsharp_share:
-            holding = Path(tmp) / 'etc'
-            shutil.move(str(kept), str(holding))
+            # Libraries linked into share/metalsharp (the x86_64 lib/libSDL2-2.0.0.dylib, Wine's SDL controller
+            # backend, is MetalSharp's shims copy) become files of their own before it goes.
+            for link in [p for p in (work / 'lib').iterdir() if p.is_symlink()]:
+                target = link.resolve()
+                if share.resolve() in target.parents and not any(
+                        (share / rel).resolve() == target or (share / rel).resolve() in target.parents for rel in kept):
+                    link.unlink()
+                    shutil.copy2(target, link)
+            holding = Path(tmp) / 'metalsharp-keep'
+            for rel in kept:
+                (holding / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(share / rel), str(holding / rel))
             shutil.rmtree(share)
-            kept.parent.mkdir(parents=True)
-            shutil.move(str(holding), str(kept))
-        for name in LANE_CONFIGS:
-            shutil.copy2(LANE_CONFIG_SOURCE / name, kept / name)
+            shutil.move(str(holding), str(share))
+        if arch == 'arm64':
+            # The x86_64 app's share/metalsharp/etc already holds the lanes' settings files MetalSharp starts from.
+            for name in LANE_CONFIGS:
+                shutil.copy2(LANE_CONFIG_SOURCE / name, share / 'assets/wine/etc' / name)
         dxvk = work / 'lib/dxvk'
-        for path in ([] if args.skip_removals else sorted(dxvk.rglob('*'), reverse=True)):
-            rel = path.relative_to(dxvk).as_posix()
-            if path.is_file() and rel not in DXVK_KEEP:
-                path.unlink()
-            elif path.is_dir() and not any(path.iterdir()):
-                path.rmdir()
+        if cfg['dxvk_keep'] is not None and not args.skip_removals:
+            for path in sorted(dxvk.rglob('*'), reverse=True):
+                rel = path.relative_to(dxvk).as_posix()
+                if path.is_file() and rel not in cfg['dxvk_keep']:
+                    path.unlink()
+                elif path.is_dir() and not any(path.iterdir()):
+                    path.rmdir()
         for path in (work / 'bin').iterdir():
-            if path.name not in BIN_KEEP:
+            if path.name not in cfg['bin_keep']:
                 path.unlink()
         pruned = size(work)
         dylibs, keep = dylib_closure(work)
         dropped = [] if args.skip_removals or args.skip_dylib_prune else sorted(n for n in dylibs if n not in keep)
         for name in dropped:
             (work / 'lib' / name).unlink()
-        stripped_pe = 0 if args.skip_strip else strip_pe(work / 'lib')
+        apple = {sha(path) for rel in (cfg['record'].get('d3dmetal') or {}).values()
+                 for path in (work / rel).rglob('*') if path.is_file() and not path.is_symlink()}
+        stripped_pe = 0 if args.skip_strip else sum(strip_pe(work / rel, apple, STRIP[arch]) for rel in cfg['strip_pe'])
         stripped_macho = 0 if args.skip_strip else strip_macho(work)
         runtime = size(work)
 
-        # App layout, as MetalSharp-Wine's scripts/sign-app.sh.
-        contents = app / 'Contents'
-        (contents / 'MacOS').mkdir(parents=True)
-        for name in ('lib', 'share', 'libexec'):
-            shutil.move(str(work / name), str(contents / name))
-        shutil.move(str(work / 'bin/wine-launcher'), str(contents / 'MacOS/wine'))
-        shutil.move(str(work / 'bin/wineserver'), str(contents / 'MacOS/wineserver'))
-        (contents / 'bin').symlink_to('MacOS')
-        unix = contents / 'lib/wine/aarch64-unix'
-        loader_app = unix / 'wine.app'
-        (loader_app / 'Contents/MacOS').mkdir(parents=True)
-        shutil.move(str(unix / 'wine'), str(loader_app / 'Contents/MacOS/wine'))
-        subprocess.run(['install_name_tool', '-add_rpath', '@executable_path/../../../../..',
-                        str(loader_app / 'Contents/MacOS/wine')], stderr=subprocess.DEVNULL)
-        (unix / 'wine').symlink_to('wine.app/Contents/MacOS/wine')
-        template = (args.wine_source / 'loader/wine_info.plist.in').read_text()
-        (loader_app / 'Contents/Info.plist').write_text(
-            template.replace('org.winehq.wine', BUNDLE_ID).replace('@PACKAGE_VERSION@', '11.20')
-            # The loader's name, which macOS shows for the running game (Activity Monitor, dialogs, crash reports)
-            .replace('<string>MetalSharp Wine</string>', '<string>' + NAME + '</string>'))
-        for resources in (contents / 'Resources', loader_app / 'Contents/Resources'):
+        if arch == 'arm64':
+            # App layout, as MetalSharp-Wine's scripts/sign-app.sh.
+            (contents / 'MacOS').mkdir(parents=True)
+            for name in ('lib', 'share', 'libexec'):
+                shutil.move(str(work / name), str(contents / name))
+            shutil.move(str(work / 'bin/wine-launcher'), str(contents / 'MacOS/wine'))
+            shutil.move(str(work / 'bin/wineserver'), str(contents / 'MacOS/wineserver'))
+            (contents / 'bin').symlink_to('MacOS')
+            unix = contents / 'lib/wine/aarch64-unix'
+            loader_app = unix / 'wine.app'
+            (loader_app / 'Contents/MacOS').mkdir(parents=True)
+            shutil.move(str(unix / 'wine'), str(loader_app / 'Contents/MacOS/wine'))
+            subprocess.run(['install_name_tool', '-add_rpath', '@executable_path/../../../../..',
+                            str(loader_app / 'Contents/MacOS/wine')], stderr=subprocess.DEVNULL)
+            (unix / 'wine').symlink_to('wine.app/Contents/MacOS/wine')
+            template = (cfg['source'] / 'loader/wine_info.plist.in').read_text()
+            (loader_app / 'Contents/Info.plist').write_text(
+                template.replace('org.winehq.wine', cfg['bundle_id']).replace('@PACKAGE_VERSION@', cfg['wine_version'])
+                # The loader's name, which macOS shows for the running game (Activity Monitor, dialogs, crash reports)
+                .replace('<string>MetalSharp Wine</string>', '<string>' + cfg['name'] + '</string>'))
+            loaders = [loader_app, contents / 'MacOS/wine']
+            resources_dirs = [contents / 'Resources', loader_app / 'Contents/Resources']
+        else:
+            # MetalSharp-Wine-x86_64.app's layout stays: Contents/MacOS (bin links there), Contents/lib/wine/x86_64-unix/wine
+            loaders = [contents / 'lib/wine/x86_64-unix/wine', contents / 'MacOS/wine']
+            for old in (contents / 'Resources').glob('*.icns'):
+                old.unlink()
+            for old in (contents / 'share/wine').glob('*.icns'):
+                old.unlink()
+            resources_dirs = [contents / 'Resources']
+        for resources in resources_dirs:
             resources.mkdir(parents=True, exist_ok=True)
         make_icns(args.icon, contents / 'Resources')
-        shutil.copy2(contents / 'Resources' / (ICON + '.icns'), loader_app / 'Contents/Resources')
-        run('plutil', '-insert', 'CFBundleIconFile', '-string', ICON, str(loader_app / 'Contents/Info.plist'))
-        info_plist(contents / 'Info.plist', 'wine', args.version)
-        if args.profile and args.identity != '-':
-            shutil.copy2(args.profile, contents / 'embedded.provisionprofile')
-            shutil.copy2(args.profile, loader_app / 'Contents/embedded.provisionprofile')
+        if arch == 'arm64':
+            shutil.copy2(contents / 'Resources' / (ICON + '.icns'), loader_app / 'Contents/Resources')
+            run('plutil', '-insert', 'CFBundleIconFile', '-string', ICON, str(loader_app / 'Contents/Info.plist'))
+        else:
+            # A Wine run outside an app bundle shows share/wine/<icon>.icns (cocoa_app.m defaultApplicationIcon)
+            shutil.copy2(contents / 'Resources' / (ICON + '.icns'), contents / 'share/wine/MetalSharp-Wine.icns')
+        info_plist(contents / 'Info.plist', arch, cfg)
+        profile = args.profile if arch == 'arm64' and args.identity != '-' else None
+        if profile:
+            shutil.copy2(profile, contents / 'embedded.provisionprofile')
+            shutil.copy2(profile, loader_app / 'Contents/embedded.provisionprofile')
 
-    def write_records():
-        # The record Blockintosh's launcher checks (sources.lock.json: metalsharp_blockintosh), for
-        # this runtime: its core, driver and every graphics file, after stripping.
-        contents = app / 'Contents'
-        sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+    def write_record():
+        # The record Blockintosh's launcher checks (sources.lock.json: metalsharp_blockintosh, or
+        # metalsharp_blockintosh_x86_64): this runtime's base, patches, core, driver and every graphics file, after
+        # stripping. In Resources (codesign allows no loose files directly in Contents); a runtime folder for
+        # Blockintosh links bin, lib, share and libexec here and .blockintosh-runtime.json to this file. Written
+        # before the app is sealed, so the seal covers it.
+        unix_rel = 'lib/wine/' + cfg['unix']
         graphics = {}
-        for name in ('lib/mullion', 'lib/vkd3d-proton', 'lib/dxvk', 'lib/winemetalgl', 'share/licenses',
-                     'share/metalsharp/' + KEEP_IN_METALSHARP_SHARE):
+        for name in cfg['graphics']:
             for path in sorted((contents / name).rglob('*')):
                 if path.is_file() and not path.is_symlink():
                     graphics[path.relative_to(contents).as_posix()] = sha(path)
-        record = {'name': NAME, 'base': 'metalsharp-wine-5.0-arm64 + Blockintosh patches/metalsharp5',
-                  'coreSHA256': sha(contents / 'lib/wine/aarch64-unix/ntdll.so'),
-                  'driverSHA256': sha(contents / 'lib/wine/aarch64-unix/winemac.so'),
-                  'removed': REMOVE + ['share/metalsharp (except ' + KEEP_IN_METALSHARP_SHARE + ')'],
-                  'laneConfigs': {name: 'share/metalsharp/' + KEEP_IN_METALSHARP_SHARE + '/' + name
-                                  for name in ['mullion.conf', 'winemac.conf'] + LANE_CONFIGS},
-                  'dxvkKept': sorted(DXVK_KEEP), 'dylibsRemoved': dropped,
-                  'graphicsSHA256': graphics}
-        (contents / 'Resources/blockintosh-runtime.json').write_text(json.dumps(record, indent=2) + '\n')
-
-        # Blockintosh's launcher (launcher_metalsharp.require_integration) checks .blockintosh-runtime.json at the
-        # runtime root against sources.lock.json's metalsharp_blockintosh. Same record, with this runtime's
-        # patched core and driver and its stripped graphics files; written before signing so the seal covers it.
-        lock = json.loads((args.blockintosh / 'sources.lock.json').read_text())['metalsharp_blockintosh']
-        blockintosh_graphics = {}
-        for name in ('lib/mullion', 'lib/vkd3d-proton', 'lib/dxvk', 'share/licenses'):
-            for path in sorted((contents / name).rglob('*')):
-                if path.is_file() and not path.is_symlink():
-                    blockintosh_graphics[path.relative_to(contents).as_posix()] = sha(path)
-        for name in ('lib/libMoltenVK.dylib', 'lib/libvulkan.1.dylib', 'lib/libmetalirconverter.dylib',
-                     'share/vulkan/icd.d/MoltenVK_icd.json', 'lib/wine/aarch64-unix/winemetal.so',
-                     'lib/wine/aarch64-unix/win32u.so', 'lib/wine/aarch64-windows/winemetal.dll',
-                     'lib/wine/aarch64-windows/nvapi64.dll', 'lib/wine/aarch64-windows/nvngx.dll',
-                     'lib/wine/aarch64-windows/_nvngx.dll', 'lib/wine/aarch64-windows/libarm64ecfex.dll',
-                     'lib/wine/aarch64-windows/libwow64fex.dll'):
+        for name in cfg['graphics_files']:
             if (contents / name).is_file():
-                blockintosh_graphics[name] = sha(contents / name)
-        blockintosh_record = dict(lock, recipe='Blockintosh-Wine/scripts/build-blockintosh-wine.py',
-                                  driverSHA256=record['driverSHA256'], coreSHA256=record['coreSHA256'],
-                                  graphicsSHA256=blockintosh_graphics, blockintoshWine=args.version)
-        # In Resources (codesign allows no loose files directly in Contents); a runtime folder for Blockintosh
-        # links bin, lib, share and libexec here and .blockintosh-runtime.json to this file.
-        (contents / 'Resources/.blockintosh-runtime.json').write_text(json.dumps(blockintosh_record, indent=2) + '\n')
+                graphics[name] = sha(contents / name)
+        record = dict(cfg['record'], integration='blockintosh-wine-' + VERSION, blockintoshWine=VERSION,
+                      architecture=arch, name=cfg['name'],
+                      recipe='Blockintosh-Wine/scripts/build-blockintosh-wine.py --arch ' + arch,
+                      patch=cfg['patch'], patchSHA256=sha(ROOT / cfg['patch']),
+                      coreSHA256=sha(contents / unix_rel / 'ntdll.so'),
+                      driverSHA256=sha(contents / unix_rel / 'winemac.so'),
+                      originalCoreSHA256=original_core['ntdll.so'], originalDriverSHA256=original_core['winemac.so'],
+                      removed=cfg['remove'] + ['share/metalsharp (except ' + ', '.join(kept) + ')'],
+                      dylibsRemoved=dropped, graphicsSHA256=graphics)
+        (contents / 'Resources/.blockintosh-runtime.json').write_text(json.dumps(record, indent=2) + '\n')
 
-
-    sign(app, args.identity, args.profile if args.identity != '-' else None, before_seal=write_records)
+    sign(app, cfg, args.identity, profile, loaders, before_seal=write_record)
     print(f'release: {human(original)}  after removals: {human(pruned)}  after stripping: {human(runtime)}'
           f'  app: {human(size(app))}')
     print(f'stripped {stripped_pe} PE files and {stripped_macho} Mach-O files; removed {len(dropped)} unused dylibs:',
