@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Blockintosh Wine 2.0: Blockintosh's patched MetalSharp Wine 6.0, cut down to what Minecraft Bedrock
+"""Build Blockintosh Wine (VERSION below): Blockintosh's patched MetalSharp Wine 6.0, cut down to what Minecraft Bedrock
 needs, stripped of debug info, with the Blockintosh icon, signed locally. Two builds:
 
 --arch arm64 (default): `Blockintosh Wine.app`, Wine 11.20 for Apple silicon with x86 code run by FEX. Input is

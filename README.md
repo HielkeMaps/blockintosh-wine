@@ -13,8 +13,18 @@ Blockintosh's window, input and game host patches, cut down to what Minecraft Be
 - **x86_64 (Rosetta)**, `Blockintosh Wine x86_64.app`: MetalSharp Wine 6.0's x86_64 Wine 11.17, with
   - **D3DMetal**: Apple's Direct3D 12 and 11 from Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and
     Apple-signed, with Apple's `nvngx-on-metalfx` for DLSS
-  - Mullion (Direct3D 12, 11, 10), the VKD3D / DXVK lane (VKD3D-Proton-MacOS 5.4, ray tracing, DLSS on MetalFX)
-    and WineMetalGL
+  - Mullion 5b9d0fd7 (Direct3D 12, 11, 10, with ray tracing and DLSS on MetalFX), the VKD3D / DXVK lane
+    (VKD3D-Proton-MacOS 5.4, ray tracing, DLSS on MetalFX) and WineMetalGL
+
+## Releases
+
+| Release | Base | Graphics | Blockintosh |
+|---|---|---|---|
+| [3.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0) (latest) | MetalSharp Wine 6.0 | VKD3D-Proton-MacOS 5.4, Mullion 5b9d0fd7 | 0.6.7 build 79.5 and later bundle it |
+| [2.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v2.0) | MetalSharp Wine 6.0 | VKD3D-Proton-MacOS 5.3, Mullion f5dad40e | |
+| [1.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v1.0) | MetalSharp Wine 5.0 | VKD3D-Proton-MacOS 5.0, with Blockintosh's patches | 0.6.6 build 72 and 73 |
+
+Each release's patches and build scripts are on its `release/<version>` branch; `main` follows the latest.
 
 ## 3.0
 
@@ -31,7 +41,8 @@ the x86_64 build needs Rosetta 2.
 
 ### Install into Blockintosh
 
-In a BedrockOnMacOS checkout whose `sources.lock.json` pins this release (`blockintosh_wine_release`):
+Blockintosh's release app bundles both builds, so players don't install this separately. In a BedrockOnMacOS
+development checkout whose `sources.lock.json` pins this release (`blockintosh_wine_release`):
 
 ```bash
 python3 scripts/install-metalsharp.py
@@ -54,7 +65,9 @@ Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select m
 `external/libd3dshared.dylib`, here one of `share/metalsharp/runtime/d3dmetal-gptk3` and
 `d3dmetal-gptk4-beta3`) or `dxmt` (Mullion). `GRAPHICS_BACKEND=vkd3d` selects the VKD3D / DXVK lane.
 
-## What changed from 2.0
+## Changes
+
+### 3.0, from 2.0
 
 - **Mullion 5b9d0fd7** (from f5dad40e) on both builds:
   - DXGI reports a Windows driver version (32.0.65535.65535). All ones read as driver 65535.65535.65535.65535,
@@ -70,7 +83,7 @@ Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select m
 - **Build**: the build string is `wine-... (Blockintosh Wine 3.0)`; `scripts/update-graphics.py --app` puts the
   graphics above into a built app (Mullion, VKD3D-Proton, MoltenVK), updates its record and signs it.
 
-## What changed from 1.0
+### 2.0, from 1.0
 
 - **Base**: MetalSharp Wine 6.0 (5.0 before). On the arm64 build that brings FEX's x86 accuracy work
   (undefined flags as Intel leaves them, x87 state across exceptions, debug-register breakpoints, execute faults
@@ -102,11 +115,14 @@ Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select m
 removes what Minecraft doesn't use (.NET, web pages, Steam, Unity/FNA/XNA, launcher shims, MetalSharp's tools,
 the compilers), strips debug info (D3DMetal and the signed NGX cores are left as they are), adds the icon and signs
 it. Signing the arm64 app needs a Developer ID and a provisioning profile with the cross-architecture entitlement
-for the bundle ID `com.metalsharp.wine`; the x86_64 app needs only the Developer ID. Then `scripts/update-graphics.py --app <app> --arch arm64|x86_64` (with `BOM_MULLION` and `BOM_SIGN_IDENTITY` set) adds the newer graphics
-(`--vkd3d-arm64`, `--vkd3d-x86_64` and `--moltenvk`: the VKD3D-Proton-MacOS release packages; Mullion from its
-build trees, `--mullion-commit` naming the commit), and `BedrockOnMacOS/scripts/build-game-host.py` builds the
-hosts against the runtime installed at its final path. `scripts/test-wineboot.sh`
-creates a fresh prefix with a time limit; `scripts/run-probe.sh` runs a probe in one.
+for the bundle ID `com.metalsharp.wine`; the x86_64 app needs only the Developer ID.
+
+Then `scripts/update-graphics.py --app <app> --arch arm64|x86_64` (with `BOM_MULLION` and `BOM_SIGN_IDENTITY`
+set) adds the newer graphics: `--vkd3d-arm64`, `--vkd3d-x86_64` and `--moltenvk` name the VKD3D-Proton-MacOS
+release packages, Mullion comes from its build trees, and `--mullion-commit` names its commit.
+`BedrockOnMacOS/scripts/build-game-host.py` builds the hosts against the runtime installed at its final path.
+
+`scripts/test-wineboot.sh` creates a fresh prefix with a time limit; `scripts/run-probe.sh` runs a probe in one.
 
 ## Licenses
 
