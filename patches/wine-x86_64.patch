@@ -1,10 +1,10 @@
 diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
 new file mode 100644
-index 00000000..cd5ac039
+index 00000000..9f55b2cc
 --- /dev/null
 +++ b/BLOCKINTOSH_VERSION
 @@ -0,0 +1 @@
-+2.0
++3.0
 diff --git a/configure b/configure
 index 3ee8b042..65c068b7 100755
 --- a/configure
@@ -87,7 +87,7 @@ index 607aa7cb..bd45886c 100644
      {
          for (i = 0; i < ARRAY_SIZE(vkd3d_names); i++)
 diff --git a/dlls/ntdll/unix/saved_resolution.c b/dlls/ntdll/unix/saved_resolution.c
-index 42b2c7be..4823e63d 100644
+index 42b2c7be..4da6a19b 100644
 --- a/dlls/ntdll/unix/saved_resolution.c
 +++ b/dlls/ntdll/unix/saved_resolution.c
 @@ -225,6 +225,17 @@ static BOOL is_launched_game( const char *exe )
@@ -108,6 +108,16 @@ index 42b2c7be..4823e63d 100644
      if (!exe_name || exe_name - exe + sizeof("/.metalsharp/launch.env") > sizeof(env_path)) return FALSE;
      snprintf( env_path, sizeof(env_path), "%.*s/.metalsharp/launch.env", (int)(exe_name - exe), exe );
      if (stat( env_path, &st ) || !S_ISREG( st.st_mode )) return FALSE;
+@@ -484,6 +495,9 @@ static void init_metalfx_scale( const char *exe )
+         lines[0] = getenv( "MULLION_CONFIG" );
+         swapchain = getenv( "MULLION_METALFX_SPATIAL_SWAPCHAIN" );
+     }
++    /* Blockintosh Wine: D3DMetal (GPTK) has no spatial scaler of its own; Blockintosh's Metal helper upscales its
++     * frames with MetalFX by the factor in $D3DMETAL_METALFX_CONFIG, written as mullion.conf's lines */
++    else if (!strcasecmp( backend, "d3dmetal" )) lines[0] = getenv( "D3DMETAL_METALFX_CONFIG" );
+     else return;
+     if (!files[0] && !files[1] && !lines[0] && !swapchain) return;
+     for (i = 0; i < 2; i++)
 diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
 index e2f25c6c..ccb6e4bc 100644
 --- a/dlls/winemac.drv/cocoa_app.h

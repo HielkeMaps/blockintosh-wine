@@ -37,7 +37,7 @@ FEX_ROOT = Path('/Volumes/AverySSD/MetalSharp-Wine-Arm64-FEX')
 # rejects, so that build uses GNU strip. Both keep every loaded section byte for byte.
 STRIP = {'arm64': FEX_ROOT / 'toolchain/llvm-mingw-20261020-release-orig/bin/llvm-strip',
          'x86_64': Path('/opt/homebrew/bin/x86_64-w64-mingw32-strip')}
-VERSION = '2.0'
+VERSION = '3.0'
 ICON = 'Blockintosh-Wine'
 # The lanes' settings files for DLSS, ray tracing and MetalFX experiments: VKD3D-Proton's vkd3d.conf and its
 # DXGI/D3D11 side's dxvk.conf (the VKD3D-Proton-MacOS install files), put next to mullion.conf.

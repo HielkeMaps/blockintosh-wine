@@ -1,10 +1,10 @@
 diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
 new file mode 100644
-index 00000000000..cd5ac039d67
+index 00000000000..9f55b2ccb5f
 --- /dev/null
 +++ b/BLOCKINTOSH_VERSION
 @@ -0,0 +1 @@
-+2.0
++3.0
 diff --git a/configure b/configure
 index f2aed53dfa1..c1eab014f42 100755
 --- a/configure
