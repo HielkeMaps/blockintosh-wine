@@ -12,8 +12,8 @@ MetalSharp-based builds in this repository can't run (they need Apple silicon an
 | Minecraft | DirectX 11 only (`--disable-d3d12`): no Vibrant Visuals or ray tracing |
 
 **Tested:** one 2017 13" MacBook Pro (Intel Iris Plus 640) on macOS 13.7.8. Minecraft Bedrock reaches the main
-menu and loads into a world without crashing; an Xbox Wireless Controller (Bluetooth) works through
-winebus's SDL backend and XInput. Sustained play, other GPUs and other macOS versions are untested.
+menu and loads into a world without crashing; an Xbox Wireless Controller (Bluetooth) works in-game through
+winebus's SDL backend. Sustained play, other GPUs and other macOS versions are untested.
 
 ## Why DXVK, and the patch
 
@@ -46,6 +46,18 @@ intel/scripts/04-dxvk.sh    # patched DXVK, installed into $WB/out as builtin d3
 ```
 
 On a 2017 dual-core i5 the whole build takes about 1.5–2 hours, most of it Wine.
+
+## Playing on older Intel GPUs
+
+- **Lower Minecraft's graphics.** On the Iris Plus 640, camera and movement felt badly delayed at the default
+  settings (16-chunk render distance, MSAA, smooth lighting, fancy skies). Render distance 6 chunks with MSAA,
+  smooth lighting, fancy skies, transparent leaves and clouds off fixed most of it. In `minecraftpe/options.txt`:
+  `gfx_viewdistance:96`, `gfx_msaa:1`, `gfx_smoothlighting:0`, `gfx_fancyskies:0`, `gfx_transparentleaves:0`,
+  `gfx_toggleclouds:0`.
+- **Keep V-Sync on, and don't shorten DXVK's frame queue.** `DXVK_CONFIG="dxgi.syncInterval = 0;
+  dxgi.maxFrameLatency = 1"` (to cut input lag) caused a **kernel panic** on that Mac: the GPU hung
+  (`AppleIntelKBLGraphics: [IGPU] sendHostToGucMessage: Firmware communication error`).
+- `DXVK_HUD` draws nothing there.
 
 ## Running Minecraft with BedrockOnMacOS
 
