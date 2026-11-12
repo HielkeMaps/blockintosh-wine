@@ -65,6 +65,14 @@ if [ ! -f "$DEPS/lib/gstreamer-1.0/libgstisomp4.dylib" ]; then
   meson install -C gstgood-build
 fi
 
+# ---- SDL2: Wine's winebus SDL backend (game controllers); built before Wine so configure finds it ----
+if [ ! -f "$DEPS/lib/libSDL2-2.0.0.dylib" ]; then
+  tar xzf "$(fetch https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz)"
+  cmake -S SDL2-2.32.10 -B sdl2-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" \
+    -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DSDL_STATIC=OFF -DSDL_TEST=OFF
+  ninja -C sdl2-build install
+fi
+
 # ---- MoltenVK: Vulkan driver Wine/DXVK need on macOS (prebuilt Khronos release) ----
 if [ ! -f "$DEPS/lib/libMoltenVK.dylib" ]; then
   f=$(fetch https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar MoltenVK-1.4.2-macos.tar)
@@ -74,5 +82,5 @@ if [ ! -f "$DEPS/lib/libMoltenVK.dylib" ]; then
   cp -R "$(dirname "$(find mvk -name vulkan -type d -path '*include*' | head -1)")"/* "$DEPS/include/" || true
 fi
 
-pkg-config --modversion freetype2 gnutls gstreamer-1.0 gstreamer-video-1.0 gstreamer-audio-1.0
+pkg-config --modversion freetype2 gnutls sdl2 gstreamer-1.0 gstreamer-video-1.0 gstreamer-audio-1.0
 echo DEPS-OK

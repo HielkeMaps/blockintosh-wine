@@ -11,10 +11,12 @@ mkdir -p wine-build && cd wine-build
 [ -f Makefile ] || ../wine-$V/configure --prefix="$OUT" \
   --enable-archs=x86_64 --with-mingw \
   --without-x --without-wayland --without-alsa --without-pulse --without-oss \
-  --with-freetype --with-gnutls --with-gstreamer --with-vulkan --with-coreaudio \
+  --with-freetype --with-gnutls --with-gstreamer --with-sdl --with-vulkan --with-coreaudio \
   CROSSCFLAGS="-O2" \
   LDFLAGS="$LDFLAGS -Wl,-rpath,@loader_path/../../ -Wl,-rpath,$DEPS/lib"
 make -j$JOBS
 make install
+# winebus loads SDL by bare name; BedrockOnMacOS looks for it in the engine's lib/
+cp "$DEPS/lib/libSDL2-2.0.0.dylib" "$OUT/lib/"
 "$OUT/bin/wine" --version
 echo WINE-OK

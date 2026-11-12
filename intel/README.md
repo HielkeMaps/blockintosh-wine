@@ -8,11 +8,12 @@ MetalSharp-based builds in this repository can't run (they need Apple silicon an
 | Wine | Upstream WineHQ 11.20, no MetalSharp code, x86_64 only (`--enable-archs=x86_64`) |
 | Target | macOS 10.15 (`MACOSX_DEPLOYMENT_TARGET`), Intel Macs |
 | Graphics | DXVK 3.1.1 (Direct3D 9/10/11 → Vulkan), patched for MoltenVK, on MoltenVK 1.4.2 |
-| Libraries | FreeType 2.15.0, GnuTLS 3.8.13 (GMP 6.3.0, Nettle 3.10.2), GStreamer 1.28.9 (core, base, good) with GLib 2.90.1 |
+| Libraries | SDL2 2.32.10 (winebus controller backend), FreeType 2.15.0, GnuTLS 3.8.13 (GMP 6.3.0, Nettle 3.10.2), GStreamer 1.28.9 (core, base, good) with GLib 2.90.1 |
 | Minecraft | DirectX 11 only (`--disable-d3d12`): no Vibrant Visuals or ray tracing |
 
 **Tested:** one 2017 13" MacBook Pro (Intel Iris Plus 640) on macOS 13.7.8. Minecraft Bedrock reaches the main
-menu and loads into a world without crashing. Sustained play, other GPUs and other macOS versions are untested.
+menu and loads into a world without crashing; an Xbox Wireless Controller (Bluetooth) works through
+winebus's SDL backend and XInput. Sustained play, other GPUs and other macOS versions are untested.
 
 ## Why DXVK, and the patch
 
@@ -39,7 +40,7 @@ change it):
 
 ```bash
 intel/scripts/01-tools.sh   # bison 3.8.2, pkgconf, llvm-mingw, glslang; meson/ninja/cmake in a venv
-intel/scripts/02-deps.sh    # FreeType, GnuTLS, GLib, GStreamer, MoltenVK (Khronos release)
+intel/scripts/02-deps.sh    # FreeType, GnuTLS, SDL2, GLib, GStreamer, MoltenVK (Khronos release)
 intel/scripts/03-wine.sh    # Wine 11.20 into $WB/out
 intel/scripts/04-dxvk.sh    # patched DXVK, installed into $WB/out as builtin d3d9/d3d10core/d3d11/dxgi
 ```
