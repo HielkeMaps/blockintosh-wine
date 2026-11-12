@@ -16,6 +16,9 @@ Blockintosh's window, input and game host patches, cut down to what Minecraft Be
   - Mullion 5b9d0fd7 (Direct3D 12, 11, 10, with ray tracing and DLSS on MetalFX), the VKD3D / DXVK lane
     (VKD3D-Proton-MacOS 5.4, ray tracing, DLSS on MetalFX) and WineMetalGL
 
+For **Intel Macs**, [`intel/`](intel/README.md) has a separate, experimental build: upstream Wine 11.20 with DXVK
+patched for MoltenVK (Direct3D 11 only), tested on macOS 13.
+
 ## Releases
 
 | Release | Base | Graphics | Blockintosh |
