@@ -3,15 +3,15 @@
 needs, stripped of debug info, with the Blockintosh icon, signed locally. Two builds:
 
 --arch arm64 (default): `Blockintosh Wine.app`, Wine 11.20 for Apple silicon with x86 code run by FEX. Input is
-  the metalsharp-wine-6.0-arm64 release (the relocatable tar.xz), with ntdll.so and winemac.so built from
+  the metalsharp-wine-6.0-arm64 release (the relocatable tar.xz), with ntdll.so, winemac.so and imm32.dll built from
   MetalSharp Wine's source/wine (702b230e88d) with patches/wine.patch (BedrockOnMacOS patches/metalsharp5 0001 and
   0002, patches/0001-default-vkd3d-feature-level-12_2.patch and the version string) swapped in. Graphics:
   VKD3D-Proton-MacOS 5.3 (MoltenVK, Metal Shader Converter, NGX core and NVAPI for DLSS on MetalFX), Mullion and
   WineMetalGL, as MetalSharp Wine 6.0 ships them.
 
 --arch x86_64: `Blockintosh Wine x86_64.app`, MetalSharp's x86_64 Wine 11.17 (WineForge, 5d534bac) under
-  Rosetta 2. Input is the MetalSharp-Wine-x86_64.app of the MetalSharp-Wine-6.0-x86_64.zip release, with ntdll.so
-  and winemac.so built from that source with patches/wine-x86_64.patch (the same Blockintosh changes, ported)
+  Rosetta 2. Input is the MetalSharp-Wine-x86_64.app of the MetalSharp-Wine-6.0-x86_64.zip release, with ntdll.so,
+  winemac.so and imm32.dll built from that source with patches/wine-x86_64.patch (the same Blockintosh changes, ported)
   swapped in. Graphics: Apple's D3DMetal (Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and Apple-signed),
   Mullion, the VKD3D / DXVK lane (VKD3D-Proton-MacOS 5.3 with DLSS on MetalFX) and WineMetalGL.
 
@@ -60,6 +60,7 @@ ARCHES = {
         'name': 'Blockintosh Wine',
         'bundle_id': 'com.metalsharp.wine',
         'unix': 'aarch64-unix',
+        'windows': 'aarch64-windows',
         'wine_version': '11.20',
         'stage': WORK / 'stage/metalsharp-wine-6.0-arm64',
         'build': WORK / 'build/wine-driver-6.0',
@@ -104,6 +105,7 @@ ARCHES = {
         'name': 'Blockintosh Wine x86_64',
         'bundle_id': 'com.metalsharp.wine.x86_64',
         'unix': 'x86_64-unix',
+        'windows': 'x86_64-windows',
         'wine_version': '11.17',
         'stage': WORK / 'stage/metalsharp-wine-6.0-x86_64/MetalSharp-Wine-x86_64.app',
         'build': WORK / 'build/wine-x86_64',
@@ -345,7 +347,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--arch', choices=sorted(ARCHES), default='arm64')
     p.add_argument('--stage', type=Path, help='The MetalSharp Wine 6.0 release, unpacked (default per --arch)')
-    p.add_argument('--build', type=Path, help="Wine build tree with the patched ntdll.so and winemac.so")
+    p.add_argument('--build', type=Path, help="Wine build tree with the patched ntdll.so, winemac.so and imm32.dll")
     p.add_argument('--icon', type=Path,
                    default=Path('/Volumes/AverySSD/BedrockOnMacOS/sites/blockintosh/dist/assets/blockintosh-icon.png'))
     p.add_argument('--output', type=Path, help='The app to write (default dist/<name>.app)')
@@ -367,6 +369,8 @@ def main():
     original = size(stage)
     contents = app / 'Contents'
     core_built = {'ntdll.so': build / 'dlls/ntdll/ntdll.so', 'winemac.so': build / 'dlls/winemac.drv/winemac.so'}
+    # imm32 honours ImmDisableLegacyIME, so a macOS input method can't turn Minecraft's keys into VK_PROCESSKEY.
+    ime_built = build / 'dlls/imm32' / cfg['windows'] / 'imm32.dll'
     with tempfile.TemporaryDirectory(prefix='.blockintosh-wine-', dir=app.parent) as tmp:
         # work: the runtime's root (bin, lib, share, libexec), as the arm64 release and the x86_64 app's Contents lay it out
         if arch == 'arm64':
@@ -381,6 +385,9 @@ def main():
         original_core = {name: sha(unix / name) for name in core_built}
         for name, built in core_built.items():
             shutil.copy2(built, unix / name)
+        ime = work / 'lib/wine' / cfg['windows'] / 'imm32.dll'
+        original_ime = sha(ime)
+        shutil.copy2(ime_built, ime)
 
         removals = [] if args.skip_removals else [r for r in cfg['remove'] if r not in args.keep]
         for rel in removals:
@@ -495,6 +502,7 @@ def main():
                       coreSHA256=sha(contents / unix_rel / 'ntdll.so'),
                       driverSHA256=sha(contents / unix_rel / 'winemac.so'),
                       originalCoreSHA256=original_core['ntdll.so'], originalDriverSHA256=original_core['winemac.so'],
+                      imeSHA256=sha(contents / 'lib/wine' / cfg['windows'] / 'imm32.dll'), originalImeSHA256=original_ime,
                       removed=cfg['remove'] + ['share/metalsharp (except ' + ', '.join(kept) + ')'],
                       dylibsRemoved=dropped, graphicsSHA256=graphics)
         (contents / 'Resources/.blockintosh-runtime.json').write_text(json.dumps(record, indent=2) + '\n')

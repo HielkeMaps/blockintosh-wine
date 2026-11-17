@@ -111,7 +111,9 @@ Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select m
 
 `scripts/build-blockintosh-wine.py --arch arm64|x86_64` builds the app from the MetalSharp Wine 6.0 release
 (the `metalsharp-wine-6.0-arm64.tar.xz` folder, or `MetalSharp-Wine-x86_64.app` from
-`MetalSharp-Wine-6.0-x86_64.zip`) with `ntdll.so` and `winemac.so` built from the patched source swapped in: it
+`MetalSharp-Wine-6.0-x86_64.zip`) with `ntdll.so`, `winemac.so` and `imm32.dll` built from the patched source
+swapped in (the build tree needs the Windows side of `dlls/imm32` too: `aarch64-windows` on arm64, `x86_64-windows` on
+x86_64). It
 removes what Minecraft doesn't use (.NET, web pages, Steam, Unity/FNA/XNA, launcher shims, MetalSharp's tools,
 the compilers), strips debug info (D3DMetal and the signed NGX cores are left as they are), adds the icon and signs
 it. Signing the arm64 app needs a Developer ID and a provisioning profile with the cross-architecture entitlement

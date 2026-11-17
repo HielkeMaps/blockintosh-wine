@@ -494,3 +494,38 @@ index b654c868..eb44449c 100644
          macdrv_set_window_mask(data->cocoa_window, rect);
          data->fullscreen = fullscreen;
      }
+diff --git a/dlls/imm32/imm.c b/dlls/imm32/imm.c
+index 43f5626..577dcea 100644
+--- a/dlls/imm32/imm.c
++++ b/dlls/imm32/imm.c
+@@ -3140,6 +3140,10 @@ BOOL WINAPI ImmTranslateMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
+     return count > 0;
+ }
+ 
++/* Set by ImmDisableLegacyIME. The process then expects text input from TSF or
++ * Windows.UI.Text.Core only, so the legacy IME must not see key presses. */
++static BOOL legacy_ime_disabled;
++
+ /***********************************************************************
+ *		ImmProcessKey(IMM32.@)
+ *       ( Undocumented, called from user32.dll )
+@@ -3153,6 +3157,7 @@ BOOL WINAPI ImmProcessKey( HWND hwnd, HKL hkl, UINT vkey, LPARAM lparam, DWORD u
+ 
+     TRACE( "hwnd %p, hkl %p, vkey %#x, lparam %#Ix, unknown %#lx\n", hwnd, hkl, vkey, lparam, unknown );
+ 
++    if (legacy_ime_disabled) return FALSE;
+     if (hkl != GetKeyboardLayout( 0 )) return FALSE;
+     if (!(imc = get_imc_data( ImmGetContext( hwnd ) ))) return FALSE;
+     if (!(ime = imc_select_ime( imc ))) return FALSE;
+@@ -3214,7 +3219,10 @@ BOOL WINAPI ImmGetHotKey(DWORD hotkey, UINT *modifiers, UINT *key, HKL *hkl)
+  */
+ BOOL WINAPI ImmDisableLegacyIME(void)
+ {
+-    FIXME("stub\n");
++    TRACE("\n");
++    /* ponytail: process-wide flag; Windows may scope this to the thread.
++     * Wine has no Windows.UI.Text.Core, so such apps get no IME composition. */
++    legacy_ime_disabled = TRUE;
+     return TRUE;
+ }
+ 
