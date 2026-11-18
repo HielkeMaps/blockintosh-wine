@@ -1,9 +1,11 @@
-wine.patch (arm64): MetalSharp Wine source/wine 702b230e88d538a2fa77bc3541726fcd7ada8f74 (MetalSharp Wine 6.0)
-wine-x86_64.patch: MetalSharp Wine source/wine-x86_64 5d534bacbb6327e09aedf95c55ddcacf4b8f9455 (WineForge 11.17 + MetalSharp)
+wine.patch (arm64): MetalSharp Wine source/wine 07dcccb27dc80297b53c98198c8c1d58562bfc4b (MetalSharp Wine 8.0)
+wine-x86_64.patch: MetalSharp Wine's x86_64 Wine 73de1ff1b1b59d441b299869cc6aa73c7de0fceb (WineForge 11.17 + MetalSharp;
+  source/wine-x86_64 ff042efe3f in MetalSharp Wine 8.0)
 0001-default-vkd3d-feature-level-12_2.patch: included in both of the above
-Graphics, unpatched (scripts/update-graphics.py adds them to MetalSharp Wine 6.0's, 8c8d270fc38):
-  VKD3D-Proton-MacOS v5.4 6a1326c480419701097b4d53b2bed0d0dd3ad4f1 and its MoltenVK (release packages)
-  Mullion 5b9d0fd79ee54078c3e548580e7e013b99b0bf73 (aaf2tbz/mullion metalsharp-2.1-main)
-  WineMetalGL 3.9.0 8074a44 (includes Blockintosh 1.0's 32-bit colour patch: WineMetalGL PR #87)
-  FEX f7e653decfbdc8e3e69a4792ca23454b734eb8d3
+Graphics, unpatched, as MetalSharp Wine 8.0 (e7e5177ab1a) ships them:
+  VKD3D-Proton-MacOS v6.0 2178b9019e771c090188657562834b8a22f3a8b4 and its MoltenVK
+  DXVK-MacOS v3.1.1-macos.4 (e847475)
+  Mullion f62d816a41e8fb04665b588a52f30400d846085a (aaf2tbz/mullion metalsharp-2.1-main, alpha 4)
+  WineMetalGL 4.0.0 (44eeb30)
+  FEX 4589993629da91259f9c6e73df3ac776d6ee31e5
   D3DMetal (x86_64): Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified

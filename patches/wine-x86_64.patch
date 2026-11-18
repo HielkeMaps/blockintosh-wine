@@ -1,10 +1,10 @@
 diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
 new file mode 100644
-index 00000000..9f55b2cc
+index 00000000..5186d070
 --- /dev/null
 +++ b/BLOCKINTOSH_VERSION
 @@ -0,0 +1 @@
-+3.0
++4.0
 diff --git a/configure b/configure
 index 3ee8b042..65c068b7 100755
 --- a/configure
@@ -35,8 +35,43 @@ index 3b69143e..204d8b20 100644
  	version=\`printf '%s\n' "\$\$base" | sed -n -e '\$\$s/\(.*\)/const char wine_build[[]] = \"\\1\";/p'\` && (echo \$\$version | cmp -s - \$[@]) || echo \$\$version >\$[@] || (rm -f \$[@] && exit 1)
  programs/winetest/build.rc: dummy
  	@build=\"STRINGTABLE { 1 \\\"\`GIT_DIR=${wine_srcdir}.git git rev-parse HEAD 2>/dev/null\`\\\" }\" && (echo \$\$build | cmp -s - \$[@]) || echo \$\$build >\$[@] || (rm -f \$[@] && exit 1)
+diff --git a/dlls/imm32/imm.c b/dlls/imm32/imm.c
+index 43f56268..577dcea9 100644
+--- a/dlls/imm32/imm.c
++++ b/dlls/imm32/imm.c
+@@ -3140,6 +3140,10 @@ BOOL WINAPI ImmTranslateMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
+     return count > 0;
+ }
+ 
++/* Set by ImmDisableLegacyIME. The process then expects text input from TSF or
++ * Windows.UI.Text.Core only, so the legacy IME must not see key presses. */
++static BOOL legacy_ime_disabled;
++
+ /***********************************************************************
+ *		ImmProcessKey(IMM32.@)
+ *       ( Undocumented, called from user32.dll )
+@@ -3153,6 +3157,7 @@ BOOL WINAPI ImmProcessKey( HWND hwnd, HKL hkl, UINT vkey, LPARAM lparam, DWORD u
+ 
+     TRACE( "hwnd %p, hkl %p, vkey %#x, lparam %#Ix, unknown %#lx\n", hwnd, hkl, vkey, lparam, unknown );
+ 
++    if (legacy_ime_disabled) return FALSE;
+     if (hkl != GetKeyboardLayout( 0 )) return FALSE;
+     if (!(imc = get_imc_data( ImmGetContext( hwnd ) ))) return FALSE;
+     if (!(ime = imc_select_ime( imc ))) return FALSE;
+@@ -3214,7 +3219,10 @@ BOOL WINAPI ImmGetHotKey(DWORD hotkey, UINT *modifiers, UINT *key, HKL *hkl)
+  */
+ BOOL WINAPI ImmDisableLegacyIME(void)
+ {
+-    FIXME("stub\n");
++    TRACE("\n");
++    /* ponytail: process-wide flag; Windows may scope this to the thread.
++     * Wine has no Windows.UI.Text.Core, so such apps get no IME composition. */
++    legacy_ime_disabled = TRUE;
+     return TRUE;
+ }
+ 
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index 607aa7cb..bd45886c 100644
+index 41a5c273..1b3f607e 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
 @@ -334,6 +334,37 @@ static void set_metalsharp_runtime_defaults(void)
@@ -77,7 +112,7 @@ index 607aa7cb..bd45886c 100644
      if (!dll_dir) return;
      if ((!getenv( "WFDXCOMPAT_RUNTIME_DIR" ) || !getenv( "WFDXCOMPAT_RUNTIME_DIR" )[0]) &&
          (dir = metalsharp_runtime_dir( wfdxcompat, "x86_64-windows/wfdx-launchers-v1.dll" )))
-@@ -1440,6 +1471,8 @@ static char *resolve_vkd3d_lane_pe_path( const char *module, USHORT machine )
+@@ -1459,6 +1490,8 @@ static char *resolve_vkd3d_lane_pe_path( const char *module, USHORT machine )
  
      if (!vkd3d_lane_enabled()) return NULL;
      name = name ? name + 1 : module;
@@ -87,28 +122,35 @@ index 607aa7cb..bd45886c 100644
      {
          for (i = 0; i < ARRAY_SIZE(vkd3d_names); i++)
 diff --git a/dlls/ntdll/unix/saved_resolution.c b/dlls/ntdll/unix/saved_resolution.c
-index 42b2c7be..4da6a19b 100644
+index 85a00623..562c3c71 100644
 --- a/dlls/ntdll/unix/saved_resolution.c
 +++ b/dlls/ntdll/unix/saved_resolution.c
-@@ -225,6 +225,17 @@ static BOOL is_launched_game( const char *exe )
-     char env_path[PATH_MAX];
-     struct stat st;
- 
-+    /* The verified Blockintosh host launches a licensed RAM-staged image.
-+     * Reuse upstream's display/GPU setup without creating MetalSharp launch
-+     * files in the installed game. Never apply it to Wine's own processes. */
+@@ -255,6 +255,24 @@ static void init_launched_by( const char *exe )
+     launched_game = FALSE;
+     launched_by[0] = 0;
+     if (!exe_name || is_wine_program( exe )) return;
++    /* The verified Blockintosh host launches a licensed RAM-staged image: it is set up as a game, without
++     * MetalSharp launch files in the installed game. Never applies to Wine's own processes. */
 +    if (getenv( "BOM_GAME_HOST_CHAIN" ) && !strcmp( getenv( "BOM_GAME_HOST_CHAIN" ), "1" ) &&
 +        getenv( "BOM_GAME_HOST_EXEC" ) && !strcasestr( exe, "/windows/system32/" ) &&
 +        !strcasestr( exe, "/windows/syswow64/" ))
-+        return TRUE;
++    {
++        launched_game = TRUE;
++        snprintf( launched_by, sizeof(launched_by), "%.*s", (int)(exe_name - exe), exe );
++        return;
++    }
 +    /* Under Rosetta, Blockintosh runs its verified host itself (no start.exe chain): BOM_GAME_HOST_EXEC alone. */
 +    if (getenv( "BOM_GAME_HOST_EXEC" ) && getenv( "BOM_GAME_HOST_EXEC" )[0] == '/' &&
 +        !strcasestr( exe, "/windows/system32/" ) && !strcasestr( exe, "/windows/syswow64/" ))
-+        return TRUE;
-     if (!exe_name || exe_name - exe + sizeof("/.metalsharp/launch.env") > sizeof(env_path)) return FALSE;
-     snprintf( env_path, sizeof(env_path), "%.*s/.metalsharp/launch.env", (int)(exe_name - exe), exe );
-     if (stat( env_path, &st ) || !S_ISREG( st.st_mode )) return FALSE;
-@@ -484,6 +495,9 @@ static void init_metalfx_scale( const char *exe )
++    {
++        launched_game = TRUE;
++        snprintf( launched_by, sizeof(launched_by), "%.*s", (int)(exe_name - exe), exe );
++        return;
++    }
+     if (is_launcher_helper( exe ))
+     {
+         if (parent || (backend && *backend)) strcpy( launched_by, "none" );
+@@ -544,6 +562,9 @@ static void init_metalfx_scale( const char *exe )
          lines[0] = getenv( "MULLION_CONFIG" );
          swapchain = getenv( "MULLION_METALFX_SPATIAL_SWAPCHAIN" );
      }
@@ -132,10 +174,10 @@ index e2f25c6c..ccb6e4bc 100644
      NSArray*    cursorFrames;
      int         cursorFrame;
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index 0fc957e4..518bbfb4 100644
+index 25a7e1a6..870314c2 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -226,7 +226,9 @@ - (void) dealloc
+@@ -404,7 +404,9 @@ - (void) dealloc
  
      - (void) transformProcessToForeground:(BOOL)activateIfTransformed
      {
@@ -146,7 +188,7 @@ index 0fc957e4..518bbfb4 100644
          {
              NSMenu* mainMenu;
              NSMenu* submenu;
-@@ -305,7 +307,10 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+@@ -483,7 +485,10 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
              [NSApp setMainMenu:mainMenu];
              [NSApp setWindowsMenu:submenu];
  
@@ -158,7 +200,7 @@ index 0fc957e4..518bbfb4 100644
          }
      }
  
-@@ -730,6 +735,38 @@ - (void) adjustWindowLevels
+@@ -908,6 +913,38 @@ - (void) adjustWindowLevels
  
      - (void) updateFullscreenWindows
      {
@@ -197,7 +239,7 @@ index 0fc957e4..518bbfb4 100644
          if (capture_displays_for_fullscreen && [NSApp isActive])
          {
              BOOL anyFullscreen = FALSE;
-@@ -2310,6 +2347,8 @@ - (void)applicationDidResignActive:(NSNotification *)notification
+@@ -2492,6 +2529,8 @@ - (void)applicationDidResignActive:(NSNotification *)notification
          macdrv_release_event(event);
  
          [self releaseMouseCapture];
@@ -221,10 +263,10 @@ index 5f700a1c..4332b244 100644
  #ifdef MAC_OS_VERSION_27_0
      if (@available(macOS 27.0, *)) return TRUE;
 diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
-index 4d573c98..a689fd16 100644
+index 13915771..fdda8779 100644
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
-@@ -65,6 +65,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+@@ -66,6 +66,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
  
      BOOL enteringFullScreen;
      BOOL exitingFullScreen;
@@ -233,7 +275,7 @@ index 4d573c98..a689fd16 100644
      NSRect nonFullscreenFrame;
      NSTimeInterval enteredFullScreenTime;
  
-@@ -99,6 +101,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+@@ -100,6 +102,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
  
      - (NSInteger) minimumLevelForActive:(BOOL)active;
      - (void) updateFullscreen;
@@ -242,10 +284,10 @@ index 4d573c98..a689fd16 100644
      - (void) postKeyEvent:(NSEvent *)theEvent;
      - (void) postBroughtForwardEvent;
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index 768b3716..90490dac 100644
+index f8d2148f..9179e422 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -1164,11 +1164,27 @@ - (void) adjustFeaturesForState
+@@ -1194,11 +1194,27 @@ - (void) adjustFeaturesForState
              [self setMovable:[self allowsMovingWithMaximized:maximized]];
      }
  
@@ -274,7 +316,7 @@ index 768b3716..90490dac 100644
              style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
              !(self.parentWindow || self.latentParentWindow)))
          {
-@@ -1198,6 +1214,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1228,6 +1244,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
          newStyle = macdrv_cocoa_fullscreen_style(self, newStyle);
@@ -287,7 +329,7 @@ index 768b3716..90490dac 100644
  
          self.preventsAppActivation = wf->prevents_app_activation;
  
-@@ -1271,13 +1293,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+@@ -1324,13 +1346,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
  
              captured = (fullscreen || [self screen]) && [[WineApplicationController sharedController] areDisplaysCaptured];
  
@@ -305,7 +347,7 @@ index 768b3716..90490dac 100644
                  if (self.floating)
                      level++;
              }
-@@ -1937,7 +1957,7 @@ - (void) doOrderOut
+@@ -1997,7 +2017,7 @@ - (void) doOrderOut
      - (void) updateFullscreen
      {
          NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
@@ -314,7 +356,7 @@ index 768b3716..90490dac 100644
  
          if (nowFullscreen != fullscreen)
          {
-@@ -2470,8 +2490,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
+@@ -2530,8 +2550,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
  
          if ([menuItem action] == @selector(makeKeyAndOrderFront:))
              ret = [self isKeyWindow] || (!self.disabled && !self.noForeground);
@@ -325,7 +367,7 @@ index 768b3716..90490dac 100644
  
          return ret;
      }
-@@ -2609,7 +2629,7 @@ - (void) miniaturize:(id)sender
+@@ -2669,7 +2689,7 @@ - (void) miniaturize:(id)sender
  
      - (void) toggleFullScreen:(id)sender
      {
@@ -334,7 +376,7 @@ index 768b3716..90490dac 100644
              [super toggleFullScreen:sender];
      }
  
-@@ -2825,6 +2845,17 @@ - (void) applicationDidUnhide
+@@ -2885,6 +2905,17 @@ - (void) applicationDidUnhide
      /*
       * ---------- NSWindowDelegate methods ----------
       */
@@ -352,7 +394,7 @@ index 768b3716..90490dac 100644
      - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)proposedSize
      {
          macdrv_query* query;
-@@ -2914,6 +2945,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2974,6 +3005,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
          macdrv_cocoa_fullscreen_transition(self, YES, YES, NO);
@@ -361,7 +403,7 @@ index 768b3716..90490dac 100644
          /* Native activation can reset clipping without changing Win32 geometry. */
          if (macdrv_cocoa_fullscreen_managed(self))
              [self postWindowFrameChanged:self.frame fullscreen:TRUE resizing:FALSE skipSizeMove:TRUE];
-@@ -2924,6 +2957,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2984,6 +3017,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -369,7 +411,7 @@ index 768b3716..90490dac 100644
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          macdrv_cocoa_fullscreen_transition(self, NO, YES, NO);
-@@ -2936,6 +2970,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+@@ -2996,6 +3030,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
          macdrv_cocoa_fullscreen_transition(self, YES, YES, YES);
@@ -379,7 +421,7 @@ index 768b3716..90490dac 100644
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3062,9 +3099,11 @@ - (void) windowWillClose:(NSNotification*)notification
+@@ -3122,9 +3159,11 @@ - (void) windowWillClose:(NSNotification*)notification
  
      - (void) windowWillEnterFullScreen:(NSNotification*)notification
      {
@@ -392,7 +434,7 @@ index 768b3716..90490dac 100644
      }
  
      - (void) windowWillExitFullScreen:(NSNotification*)notification
-@@ -3074,12 +3113,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
+@@ -3134,12 +3173,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
@@ -405,7 +447,7 @@ index 768b3716..90490dac 100644
      - (void)windowWillMiniaturize:(NSNotification *)notification
      {
          [self becameIneligibleParentOrChild];
-@@ -3612,7 +3645,7 @@ void macdrv_set_window_mask(macdrv_window w, CGRect rect)
+@@ -3672,7 +3705,7 @@ void macdrv_set_window_mask(macdrv_window w, CGRect rect)
      WineWindow* window = (WineWindow*)w;
  
      OnMainThread(^{
@@ -414,7 +456,7 @@ index 768b3716..90490dac 100644
      });
  }
  }
-@@ -4018,7 +4051,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
+@@ -4078,7 +4111,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
          return nil;
      }
  
@@ -463,7 +505,7 @@ index a63ee1bd..4a2b8ae5 100644
  
      if (appkey) NtClose(appkey);
 diff --git a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
-index d861e3bb..31da7e8f 100644
+index 26086f07..810d3da0 100644
 --- a/dlls/winemac.drv/mouse.c
 +++ b/dlls/winemac.drv/mouse.c
 @@ -140,7 +140,12 @@ static void send_mouse_input(HWND hwnd, macdrv_window cocoa_window, UINT flags,
@@ -481,10 +523,10 @@ index d861e3bb..31da7e8f 100644
  
  
 diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
-index b654c868..eb44449c 100644
+index ea53ce86..6972ec41 100644
 --- a/dlls/winemac.drv/window.c
 +++ b/dlls/winemac.drv/window.c
-@@ -1848,6 +1848,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+@@ -1956,6 +1956,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
      if (fullscreen || fullscreen != data->fullscreen)
      {
          CGRect rect = (fullscreen && !EqualRect(&data->rects.window, &data->rects.visible)) ? cgrect_from_rect(data->rects.window) : CGRectZero;
@@ -494,38 +536,3 @@ index b654c868..eb44449c 100644
          macdrv_set_window_mask(data->cocoa_window, rect);
          data->fullscreen = fullscreen;
      }
-diff --git a/dlls/imm32/imm.c b/dlls/imm32/imm.c
-index 43f5626..577dcea 100644
---- a/dlls/imm32/imm.c
-+++ b/dlls/imm32/imm.c
-@@ -3140,6 +3140,10 @@ BOOL WINAPI ImmTranslateMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
-     return count > 0;
- }
- 
-+/* Set by ImmDisableLegacyIME. The process then expects text input from TSF or
-+ * Windows.UI.Text.Core only, so the legacy IME must not see key presses. */
-+static BOOL legacy_ime_disabled;
-+
- /***********************************************************************
- *		ImmProcessKey(IMM32.@)
- *       ( Undocumented, called from user32.dll )
-@@ -3153,6 +3157,7 @@ BOOL WINAPI ImmProcessKey( HWND hwnd, HKL hkl, UINT vkey, LPARAM lparam, DWORD u
- 
-     TRACE( "hwnd %p, hkl %p, vkey %#x, lparam %#Ix, unknown %#lx\n", hwnd, hkl, vkey, lparam, unknown );
- 
-+    if (legacy_ime_disabled) return FALSE;
-     if (hkl != GetKeyboardLayout( 0 )) return FALSE;
-     if (!(imc = get_imc_data( ImmGetContext( hwnd ) ))) return FALSE;
-     if (!(ime = imc_select_ime( imc ))) return FALSE;
-@@ -3214,7 +3219,10 @@ BOOL WINAPI ImmGetHotKey(DWORD hotkey, UINT *modifiers, UINT *key, HKL *hkl)
-  */
- BOOL WINAPI ImmDisableLegacyIME(void)
- {
--    FIXME("stub\n");
-+    TRACE("\n");
-+    /* ponytail: process-wide flag; Windows may scope this to the thread.
-+     * Wine has no Windows.UI.Text.Core, so such apps get no IME composition. */
-+    legacy_ime_disabled = TRUE;
-     return TRUE;
- }
- 

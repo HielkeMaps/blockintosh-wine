@@ -175,7 +175,7 @@ if __name__ == '__main__':
     parser.add_argument('--vkd3d-commit', required=True)
     parser.add_argument('--vkd3d-version', required=True)
     parser.add_argument('--arch', choices=('arm64', 'x86_64', 'both'), default='both')
-    parser.add_argument('--engine-version', default='3.0', help='The installed engines to update (blockintosh-wine-<version>-<arch>)')
+    parser.add_argument('--engine-version', default='4.0', help='The installed engines to update (blockintosh-wine-<version>-<arch>)')
     parser.add_argument('--app', type=Path, help='Update this one app in place (needs --arch arm64 or x86_64)')
     args = parser.parse_args()
     if not IDENTITY:

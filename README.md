@@ -1,39 +1,40 @@
 # Blockintosh Wine
 
-The Wine runtimes for [Blockintosh](https://github.com/multision/BedrockOnMacOS): MetalSharp Wine 6.0 with
+The Wine runtimes for [Blockintosh](https://github.com/multision/BedrockOnMacOS): MetalSharp Wine 8.0 with
 Blockintosh's window, input and game host patches, cut down to what Minecraft Bedrock needs. Two builds:
 
 - **arm64 (FEX)**, `Blockintosh Wine.app`: Wine 11.20 for Apple silicon, running x86-64 Minecraft Bedrock through
   FEX, with
-  - **DirectX 12 ray tracing** on VKD3D-Proton-MacOS 5.4 and MoltenVK (Minecraft's Ray Traced mode, RTX resource
+  - **DirectX 12 ray tracing** on VKD3D-Proton-MacOS 6.0 and MoltenVK (Minecraft's Ray Traced mode, RTX resource
     packs)
   - **DLSS** through MetalFX's temporal scaler, at the scale `METALSHARP_DLSS_SCALE` names (Performance, Balanced,
     Quality, ...), on VKD3D-Proton and Mullion
-  - Mullion 5b9d0fd7 and WineMetalGL 3.9.0
-- **x86_64 (Rosetta)**, `Blockintosh Wine x86_64.app`: MetalSharp Wine 6.0's x86_64 Wine 11.17, with
+  - Mullion alpha 4 (f62d816a) and WineMetalGL 4.0.0
+- **x86_64 (Rosetta)**, `Blockintosh Wine x86_64.app`: MetalSharp Wine 8.0's x86_64 Wine 11.17, with
   - **D3DMetal**: Apple's Direct3D 12 and 11 from Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and
     Apple-signed, with Apple's `nvngx-on-metalfx` for DLSS
-  - Mullion 5b9d0fd7 (Direct3D 12, 11, 10, with ray tracing and DLSS on MetalFX), the VKD3D / DXVK lane
-    (VKD3D-Proton-MacOS 5.4, ray tracing, DLSS on MetalFX) and WineMetalGL
+  - Mullion alpha 4 (Direct3D 12, 11, 10, with ray tracing and DLSS on MetalFX), the VKD3D / DXVK lane
+    (VKD3D-Proton-MacOS 6.0 and DXVK-MacOS 3.1.1-macos.4, ray tracing, DLSS on MetalFX) and WineMetalGL 4.0.0
 
 ## Releases
 
 | Release | Base | Graphics | Blockintosh |
 |---|---|---|---|
-| [3.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0) (latest) | MetalSharp Wine 6.0 | VKD3D-Proton-MacOS 5.4, Mullion 5b9d0fd7 | 0.6.7 build 79.5 and later bundle it |
+| [4.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0) (latest) | MetalSharp Wine 8.0 | VKD3D-Proton-MacOS 6.0, Mullion alpha 4 (f62d816a), WineMetalGL 4.0.0 | |
+| [3.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0) | MetalSharp Wine 6.0 | VKD3D-Proton-MacOS 5.4, Mullion 5b9d0fd7 | 0.6.7 build 79.5 and later bundle it |
 | [2.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v2.0) | MetalSharp Wine 6.0 | VKD3D-Proton-MacOS 5.3, Mullion f5dad40e | |
 | [1.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v1.0) | MetalSharp Wine 5.0 | VKD3D-Proton-MacOS 5.0, with Blockintosh's patches | 0.6.6 build 72 and 73 |
 
 Each release's patches and build scripts are on its `release/<version>` branch; `main` follows the latest.
 
-## 3.0
+## 4.0
 
-The [v3.0 release](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0):
+The [v4.0 release](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0):
 
 | | |
 |---|---|
-| `Blockintosh-Wine-3.0-arm64.zip` | `Blockintosh Wine.app`, signed with a Developer ID and the provisioning profile that grants FEX's cross-architecture entitlement, and `MinecraftFEXGameHost.app` / `MinecraftPreviewFEXGameHost.app`, Blockintosh's arm64 game hosts for it, signed the same way (the runtime's loader starts a host with 4K pages, which macOS allows only for an entitled binary) |
-| `Blockintosh-Wine-3.0-x86_64.zip` | `Blockintosh Wine x86_64.app`, signed with a Developer ID, and `MinecraftGameHost.app` / `MinecraftPreviewGameHost.app`, Blockintosh's x86_64 game hosts for it |
+| `Blockintosh-Wine-4.0-arm64.zip` | `Blockintosh Wine.app`, signed with a Developer ID and the provisioning profile that grants FEX's cross-architecture entitlement, and `MinecraftFEXGameHost.app` / `MinecraftPreviewFEXGameHost.app`, Blockintosh's arm64 game hosts for it, signed the same way (the runtime's loader starts a host with 4K pages, which macOS allows only for an entitled binary) |
+| `Blockintosh-Wine-4.0-x86_64.zip` | `Blockintosh Wine x86_64.app`, signed with a Developer ID, and `MinecraftGameHost.app` / `MinecraftPreviewGameHost.app`, Blockintosh's x86_64 game hosts for it |
 | `SHA256SUMS` | checksums of both |
 
 Both need macOS 15 or later on Apple silicon. The arm64 build needs macOS 26.4 or later for 32-bit x86 programs;
@@ -51,13 +52,13 @@ python3 scripts/install-metalsharp.py
 downloads the arm64 release with the GitHub CLI (`gh`, signed in with access to this repository), or
 
 ```bash
-python3 scripts/install-metalsharp.py --archive ~/Downloads/Blockintosh-Wine-3.0-arm64.zip
+python3 scripts/install-metalsharp.py --archive ~/Downloads/Blockintosh-Wine-4.0-arm64.zip
 ```
 
 installs a downloaded zip. It checks the zip's SHA-256, puts the runtime in
-`artifacts/runtime/engines/blockintosh-wine-3.0-arm64` (the app, with `bin`, `lib`, `share`, `libexec` and its
+`artifacts/runtime/engines/blockintosh-wine-4.0-arm64` (the app, with `bin`, `lib`, `share`, `libexec` and its
 record linked relative to it) and the hosts in `artifacts/`, where they find the runtime by a relative path and
-check its `ntdll.so`. The x86_64 build goes in `artifacts/runtime/engines/blockintosh-wine-3.0-x86_64` the same
+check its `ntdll.so`. The x86_64 build goes in `artifacts/runtime/engines/blockintosh-wine-4.0-x86_64` the same
 way (`build_runtime.install_runtime_app`), its hosts in `artifacts/`.
 
 Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select mcSoda's:
@@ -66,6 +67,35 @@ Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select m
 `d3dmetal-gptk4-beta3`) or `dxmt` (Mullion). `GRAPHICS_BACKEND=vkd3d` selects the VKD3D / DXVK lane.
 
 ## Changes
+
+### 4.0, from 3.0
+
+- **Base**: MetalSharp Wine 8.0 (6.0 before), which takes in 7.0 as well. See the
+  [MetalSharp Wine 8.0 notes](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v8.0). For Minecraft that
+  is mostly graphics:
+  - **Mullion alpha 4** (f62d816a, from 5b9d0fd7): faster loading (stored shaders made without parsing, a shader
+    cache that doesn't wait on itself), ray tracing shaders converted once and kept, pipelines compiled off the
+    draw path, and Direct3D-exact DXIL results.
+  - **VKD3D-Proton-MacOS 6.0** (from 5.4): pipelines compile without blocking, converted shaders are kept on disk,
+    ExecuteIndirect no longer ends a render pass, and DLSS passes its bias mask and jittered motion vectors to
+    MetalFX. **DXVK-MacOS 3.1.1-macos.4** shares its MoltenVK.
+  - **WineMetalGL 4.0.0** (from 3.9.0).
+  - Mullion's NGX cores are signed by the fork's CI.
+- **Graphics come with the base**: 3.0 added newer graphics to MetalSharp Wine 6.0 with
+  `scripts/update-graphics.py`; 4.0 ships MetalSharp Wine 8.0's as they are.
+- **Left out**, new in MetalSharp Wine 8.0 and for other programs: Zink and KosmicKrisp (`SharpGL_Switch`,
+  `SharpVK_Switch`), MetalVR, the WebView2 installer, the Linux game host, and Steam's per-game rules.
+- **Wine** (`patches/wine.patch`, `patches/wine-x86_64.patch`): the same Blockintosh changes on 8.0's sources.
+  MetalSharp Wine 8.0 decides once, at start, whether a process is a launched game (a launcher's games are set
+  up as the game is); Blockintosh's host check is part of that decision now, so a host's game gets the display,
+  GPU and DLSS setup without launch files in the game's folder, as before.
+- **Input methods**: `imm32.dll` honors `ImmDisableLegacyIME` (in `main` since 3.0, first released here). With
+  a macOS input method selected (Japanese, Chinese, Korean), Minecraft's keys arrived as `VK_PROCESSKEY`: key
+  bindings showed "Button 229" and movement keys did nothing.
+- **Wine Mono** (x86_64): MetalSharp Wine 8.0 installs its bundled Mono 11.3.99 into a new prefix; this build
+  leaves Mono out, so create prefixes with `mscoree` disabled (`WINEDLLOVERRIDES=mscoree,mshtml=d`), as
+  Blockintosh does. Without it prefix setup waits on Wine's offer to download Mono.
+- **Build**: the build string is `wine-... (Blockintosh Wine 4.0)`.
 
 ### 3.0, from 2.0
 
@@ -109,18 +139,18 @@ Blockintosh's Rosetta lanes select the x86_64 build's renderers as they select m
 
 ## Building
 
-`scripts/build-blockintosh-wine.py --arch arm64|x86_64` builds the app from the MetalSharp Wine 6.0 release
-(the `metalsharp-wine-6.0-arm64.tar.xz` folder, or `MetalSharp-Wine-x86_64.app` from
-`MetalSharp-Wine-6.0-x86_64.zip`) with `ntdll.so`, `winemac.so` and `imm32.dll` built from the patched source
+`scripts/build-blockintosh-wine.py --arch arm64|x86_64` builds the app from the MetalSharp Wine 8.0 release
+(the `metalsharp-wine-8.0-arm64.tar.xz` folder, or `MetalSharp-Wine-x86_64.app` from
+`MetalSharp-Wine-8.0-x86_64.zip`) with `ntdll.so`, `winemac.so` and `imm32.dll` built from the patched source
 swapped in (the build tree needs the Windows side of `dlls/imm32` too: `aarch64-windows` on arm64, `x86_64-windows` on
 x86_64). It
 removes what Minecraft doesn't use (.NET, web pages, Steam, Unity/FNA/XNA, launcher shims, MetalSharp's tools,
-the compilers), strips debug info (D3DMetal and the signed NGX cores are left as they are), adds the icon and signs
+the compilers, Zink, KosmicKrisp, MetalVR), strips debug info (D3DMetal and the signed NGX cores are left as they are), adds the icon and signs
 it. Signing the arm64 app needs a Developer ID and a provisioning profile with the cross-architecture entitlement
 for the bundle ID `com.metalsharp.wine`; the x86_64 app needs only the Developer ID.
 
-Then `scripts/update-graphics.py --app <app> --arch arm64|x86_64` (with `BOM_MULLION` and `BOM_SIGN_IDENTITY`
-set) adds the newer graphics: `--vkd3d-arm64`, `--vkd3d-x86_64` and `--moltenvk` name the VKD3D-Proton-MacOS
+`scripts/update-graphics.py --app <app> --arch arm64|x86_64` (with `BOM_MULLION` and `BOM_SIGN_IDENTITY`
+set) puts newer graphics than the base's into a built app (3.0 used it; 4.0 doesn't need it): `--vkd3d-arm64`, `--vkd3d-x86_64` and `--moltenvk` name the VKD3D-Proton-MacOS
 release packages, Mullion comes from its build trees, and `--mullion-commit` names its commit.
 `BedrockOnMacOS/scripts/build-game-host.py` builds the hosts against the runtime installed at its final path.
 
