@@ -1,10 +1,10 @@
 diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
 new file mode 100644
-index 00000000000..5186d07068c
+index 00000000000..819e07a2243
 --- /dev/null
 +++ b/BLOCKINTOSH_VERSION
 @@ -0,0 +1 @@
-+4.0
++5.0
 diff --git a/configure b/configure
 index 47a863348f9..d2aaac0789f 100755
 --- a/configure
@@ -71,7 +71,7 @@ index b7aeb471e14..23b0fa37d17 100644
  }
  
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index 0a46083e06a..b2ebfee6455 100644
+index 33a4ebc12df..ec987ab0d72 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
 @@ -333,6 +333,12 @@ static void set_dll_path(void)
@@ -115,7 +115,7 @@ index 0a46083e06a..b2ebfee6455 100644
      if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
  
      argv[1] = strdup( wineloader );
-@@ -1395,6 +1422,8 @@ static char *resolve_vkd3d_pe_path( const char *module )
+@@ -1410,6 +1437,8 @@ static char *resolve_vkd3d_pe_path( const char *module )
  
      if (!vkd3d_graphics_backend_enabled()) return NULL;
      name = name ? name + 1 : module;

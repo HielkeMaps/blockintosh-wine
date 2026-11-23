@@ -1,10 +1,10 @@
 diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
 new file mode 100644
-index 00000000..5186d070
+index 00000000..819e07a2
 --- /dev/null
 +++ b/BLOCKINTOSH_VERSION
 @@ -0,0 +1 @@
-+4.0
++5.0
 diff --git a/configure b/configure
 index 3ee8b042..65c068b7 100755
 --- a/configure
@@ -71,7 +71,7 @@ index 43f56268..577dcea9 100644
  }
  
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index 41a5c273..1b3f607e 100644
+index 1638eb10..dfb0898e 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
 @@ -334,6 +334,37 @@ static void set_metalsharp_runtime_defaults(void)
@@ -112,7 +112,7 @@ index 41a5c273..1b3f607e 100644
      if (!dll_dir) return;
      if ((!getenv( "WFDXCOMPAT_RUNTIME_DIR" ) || !getenv( "WFDXCOMPAT_RUNTIME_DIR" )[0]) &&
          (dir = metalsharp_runtime_dir( wfdxcompat, "x86_64-windows/wfdx-launchers-v1.dll" )))
-@@ -1459,6 +1490,8 @@ static char *resolve_vkd3d_lane_pe_path( const char *module, USHORT machine )
+@@ -1477,6 +1508,8 @@ static char *resolve_vkd3d_lane_pe_path( const char *module, USHORT machine )
  
      if (!vkd3d_lane_enabled()) return NULL;
      name = name ? name + 1 : module;

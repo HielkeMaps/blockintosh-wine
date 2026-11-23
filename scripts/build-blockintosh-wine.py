@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Build Blockintosh Wine (VERSION below): Blockintosh's patched MetalSharp Wine 8.0, cut down to what Minecraft Bedrock
+"""Build Blockintosh Wine (VERSION below): Blockintosh's patched MetalSharp Wine 9.0, cut down to what Minecraft Bedrock
 needs, stripped of debug info, with the Blockintosh icon, signed locally. Two builds:
 
 --arch arm64 (default): `Blockintosh Wine.app`, Wine 11.20 for Apple silicon with x86 code run by FEX. Input is
-  the metalsharp-wine-8.0-arm64 release (the relocatable tar.xz), with ntdll.so, winemac.so and imm32.dll built from
-  MetalSharp Wine's source/wine (07dcccb27dc) with patches/wine.patch (BedrockOnMacOS patches/metalsharp5 0001 and
-  0002, patches/0001-default-vkd3d-feature-level-12_2.patch and the version string) swapped in. Graphics:
-  VKD3D-Proton-MacOS 6.0 (MoltenVK, Metal Shader Converter, NGX core and NVAPI for DLSS on MetalFX), Mullion
-  alpha 4 and WineMetalGL 4.0.0, as MetalSharp Wine 8.0 ships them.
+  the metalsharp-wine-9.0-arm64 release (the relocatable tar.xz), with ntdll.so, winemac.so and imm32.dll built from
+  MetalSharp Wine's source/wine (3306e224e0d) with patches/wine.patch (BedrockOnMacOS patches/metalsharp5 0001 and
+  0002, patches/0001-default-vkd3d-feature-level-12_2.patch and the version string) swapped in. Graphics, as
+  MetalSharp Wine 9.0 ships them: MetalVulkan 7.0's one VKD3D / DXVK lane (VKD3D-Proton for D3D12, DXVK for D3D11
+  down to D3D3, MoltenVK and Metal Shader Converter), Mullion 2a311095 and WineMetalGL 4.1.0. The lane's own NGX
+  core and NVAPI (DLSS on MetalFX), which the 9.0 release left out of lib/vkd3d-proton, are added from MetalVulkan
+  7.0's release (LANE_NGX), nvngx.dll signed with the Mullion NGX key.
 
 --arch x86_64: `Blockintosh Wine x86_64.app`, MetalSharp's x86_64 Wine 11.17 (WineForge, 73de1ff1) under
-  Rosetta 2. Input is the MetalSharp-Wine-x86_64.app of the MetalSharp-Wine-8.0-x86_64.zip release, with ntdll.so,
-  winemac.so and imm32.dll built from that source with patches/wine-x86_64.patch (the same Blockintosh changes, ported)
-  swapped in. Graphics: Apple's D3DMetal (Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and Apple-signed),
-  Mullion alpha 4, the VKD3D / DXVK lane (VKD3D-Proton-MacOS 6.0 with DLSS on MetalFX) and WineMetalGL 4.0.0.
+  Rosetta 2. Input is the MetalSharp-Wine-x86_64.app of the MetalSharp-Wine-9.0-x86_64.zip release, with ntdll.so,
+  winemac.so and imm32.dll built from that source (beeebeeb) with patches/wine-x86_64.patch (the same Blockintosh
+  changes, ported) swapped in. Graphics: Apple's D3DMetal (Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and
+  Apple-signed), Mullion 2a311095, the VKD3D / DXVK lane (MetalVulkan 7.0, D3D12 down to D3D3, with DLSS on MetalFX)
+  and WineMetalGL 4.1.0.
 
-What MetalSharp Wine 8.0 added for other programs is left out of both: Zink and KosmicKrisp (the SharpGL_Switch and
+What MetalSharp Wine 8.0 and 9.0 add for other programs is left out of both: Zink and KosmicKrisp (the SharpGL_Switch and
 SharpVK_Switch drivers), MetalVR, and the WebView2 installer.
 
 The arm64 app follows MetalSharp-Wine's scripts/sign-app.sh: Mach-O tools in Contents/MacOS (bin links there), the
@@ -40,19 +43,27 @@ FEX_ROOT = Path('/Volumes/AverySSD/MetalSharp-Wine-Arm64-FEX')
 # rejects, so that build uses GNU strip. Both keep every loaded section byte for byte.
 STRIP = {'arm64': FEX_ROOT / 'toolchain/llvm-mingw-20261020-release-orig/bin/llvm-strip',
          'x86_64': Path('/opt/homebrew/bin/x86_64-w64-mingw32-strip')}
-VERSION = '4.0'
+VERSION = '5.0'
 ICON = 'Blockintosh-Wine'
 # The lanes' settings files for DLSS, ray tracing and MetalFX experiments: VKD3D-Proton's vkd3d.conf and its
-# DXGI/D3D11 side's dxvk.conf (the VKD3D-Proton-MacOS install files), put next to mullion.conf.
+# DXGI/D3D11 side's dxvk.conf (MetalVulkan's install files), put next to mullion.conf.
 LANE_CONFIGS = ['vkd3d.conf', 'dxvk.conf']
-LANE_CONFIG_SOURCE = FEX_ROOT / 'src/vkd3d-proton/install'
+LANE_CONFIG_SOURCE = Path('/Volumes/AverySSD/MetalSharp-Wine-main-build/src/metalvulkan/install')
+# arm64: the VKD3D lane's own NGX core and NVAPI (DLSS on MetalFX), from MetalVulkan 7.0's vkd3d-proton-v7.0-arm64
+# release asset, with the certificate nvngx.dll's signature is checked against. MetalSharp Wine 9.0's arm64 release
+# left them out of lib/vkd3d-proton (MetalSharp-Wine #104), so DLSS on that lane fell back to Mullion's builtins.
+LANE_NGX = WORK / 'downloads/metalvulkan-ngx-v7.0'
 BASE = {
-    'metalsharpVersion': '8.0',
-    'sourceCommit': 'e7e5177ab1a83360abb729cf68d6f77733770050',
-    'release': 'https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v8.0',
-    'mullionCommit': 'f62d816a41e8fb04665b588a52f30400d846085a',
-    'vkd3dCommit': '2178b9019e771c090188657562834b8a22f3a8b4',
-    'vkd3dVersion': '6.0',
+    'metalsharpVersion': '9.0',
+    'sourceCommit': '61b045cdcbbb02aa31d7a49c2e9dec832275be58',
+    'release': 'https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v9.0',
+    'mullionCommit': '2a311095d29d430c3cbbf6f830ee8207ce3e5067',
+    # MetalVulkan (VKD3D-Proton-MacOS, renamed, with DXVK-MacOS in it): the VKD3D / DXVK lane
+    'vkd3dCommit': 'eda88e6a9328593316d67d16b26496e27148a55f',
+    'vkd3dVersion': '7.0',
+    'metalvulkanCommit': 'eda88e6a9328593316d67d16b26496e27148a55f',
+    'metalvulkanVersion': '7.0',
+    'winemetalglCommit': 'c5c1a35d4efdaaa767838ceb7031dd1319b03ebf',
 }
 
 # What each build removes. Everything here is either for other programs (Steam, .NET, Unity, FNA/XNA, web pages,
@@ -65,14 +76,14 @@ ARCHES = {
         'unix': 'aarch64-unix',
         'windows': 'aarch64-windows',
         'wine_version': '11.20',
-        'stage': WORK / 'stage/metalsharp-wine-8.0-arm64',
-        'build': WORK / 'build/wine-driver-8.0',
-        'source': WORK / 'src/wine-8.0',
+        'stage': WORK / 'stage/metalsharp-wine-9.0-arm64',
+        'build': WORK / 'build/wine-driver-9.0',
+        'source': WORK / 'src/wine-9.0',
         'patch': 'patches/wine.patch',
-        'record': {**BASE, 'wineCommit': '07dcccb27dc80297b53c98198c8c1d58562bfc4b',
-                   'fexCommit': '4589993629da91259f9c6e73df3ac776d6ee31e5',
-                   'archive': 'metalsharp-wine-8.0-arm64.tar.xz',
-                   'archiveSHA256': '654a108bd9688bf1d11d4d994a3e4544050e0a9837323a6c56b84bd0bdac823d'},
+        'record': {**BASE, 'wineCommit': '3306e224e0d04f9e0eaa9f88454eff25eb876214',
+                   'fexCommit': 'c40db97e3eace0d4bd3b35083f3e695554d18957',
+                   'archive': 'metalsharp-wine-9.0-arm64.tar.xz',
+                   'archiveSHA256': 'cae55ac7c7d437c80d60c493f4f609cd9640c19ba18481c4c73b05dc41b5540c'},
         'remove': [
             'include',                                   # C headers for building against Wine
             'share/man', 'share/doc',
@@ -89,7 +100,7 @@ ARCHES = {
             'lib/linuxhost',                             # Linux game hosts (Steam Linux Runtime tools)
             'share/proton',                              # per-game rules for programs Steam starts
             'share/wine/webview2',                       # WebView2 installer for launchers
-            # MetalSharp Wine 8.0's other drivers and VR: Minecraft is Direct3D 12 on VKD3D-Proton and MoltenVK.
+            # MetalSharp Wine's other drivers and VR: Minecraft is Direct3D 12 on VKD3D-Proton and MoltenVK.
             'lib/zink', 'share/licenses/mesa',           # Zink (SharpGL_Switch) and its license
             'share/vulkan/icd.d/kosmickrisp_icd.json',   # KosmicKrisp (SharpVK_Switch)
             'lib/libvulkan_kosmickrisp.dylib',
@@ -98,14 +109,14 @@ ARCHES = {
         # share/metalsharp: MetalSharp's app assets, redistributables and Steam/CEF tools go; assets/wine/etc
         # stays: Wine's ntdll reads winemac.conf from there, and Mullion's mullion.conf sits beside it.
         'metalsharp_keep': 'assets/wine/etc',
-        # DXVK isn't a lane here, but MetalSharp's loader only offers VKD3D when DXVK's d3d11.dll is installed,
-        # and Blockintosh's launcher checks its dxgi.dll and d3d11.dll too. Its NGX core and NVAPI stay for DLSS.
-        'dxvk_keep': {'LICENSE', 'LICENSE.dxbc-spirv', 'VERSION', 'x86_64-windows/d3d11.dll',
-                      'x86_64-windows/dxgi.dll', 'x86_64-windows/nvngx.dll', 'x86_64-windows/nvapi64.dll'},
+        # lib/dxvk stays whole: it is the VKD3D lane's DXGI and D3D11 down to D3D3 (MetalVulkan's DXVK), which ntdll
+        # loads for the lane where lib/vkd3d-proton has no DLL of that name, and Blockintosh's launcher checks its
+        # dxgi.dll and d3d11.dll.
+        'dxvk_keep': None,
         # Only the launcher and wineserver are needed from bin; the rest build or inspect Windows code.
         'bin_keep': {'wine-launcher', 'wineserver'},
         'strip_pe': ['lib'],
-        'graphics': ['lib/mullion', 'lib/vkd3d-proton', 'lib/dxvk', 'lib/winemetalgl', 'share/licenses'],
+        'graphics': ['lib/mullion', 'lib/vkd3d-proton', 'lib/dxvk', 'lib/wine-opengl', 'share/licenses'],
         'graphics_files': ['lib/libMoltenVK.dylib', 'lib/libvulkan.1.dylib', 'lib/libmetalirconverter.dylib',
                            'lib/libdxbcconverter.dylib', 'share/vulkan/icd.d/MoltenVK_icd.json',
                            'lib/wine/aarch64-unix/winemetal.so', 'lib/wine/aarch64-unix/win32u.so',
@@ -119,25 +130,25 @@ ARCHES = {
         'unix': 'x86_64-unix',
         'windows': 'x86_64-windows',
         'wine_version': '11.17',
-        'stage': WORK / 'stage/metalsharp-wine-8.0-x86_64/MetalSharp-Wine-x86_64.app',
-        'build': WORK / 'build/wine-x86_64-8.0',
-        'source': WORK / 'src/wine-x86_64-8.0',
+        'stage': WORK / 'stage/metalsharp-wine-9.0-x86_64/MetalSharp-Wine-x86_64.app',
+        'build': WORK / 'build/wine-x86_64-9.0',
+        'source': WORK / 'src/wine-x86_64-9.0',
         'patch': 'patches/wine-x86_64.patch',
-        'record': {**BASE, 'wineCommit': '73de1ff1b1b59d441b299869cc6aa73c7de0fceb',
-                   'archive': 'MetalSharp-Wine-8.0-x86_64.zip',
-                   'archiveSHA256': 'e07a08f3e8af9ec5663e247324d372cc58b0eb620c35372c1494dd8f04f92b32',
+        'record': {**BASE, 'wineCommit': 'beeebeebd001c143dfe0b1b57d4111398c56759b',
+                   'archive': 'MetalSharp-Wine-9.0-x86_64.zip',
+                   'archiveSHA256': '206a953c3b17b7868a8e791eb97dc5e80e1af19c4d834c80012b2c942dba8e63',
                    'd3dmetal': {'gptk3': 'share/metalsharp/runtime/d3dmetal-gptk3',
                                 'gptk4-beta3': 'share/metalsharp/runtime/d3dmetal-gptk4-beta3'}},
         'remove': [
             'include', 'share/man',
             'share/mono', 'share/wine/mono',             # .NET; Minecraft disables mscoree
             'share/wine/webview2',                       # WebView2 installer for launchers
-            # MetalSharp Wine 8.0's other drivers and VR: Minecraft is Direct3D 12 on D3DMetal, Mullion or VKD3D.
+            # MetalSharp Wine's other drivers and VR: Minecraft is Direct3D 12 on D3DMetal, Mullion or VKD3D.
             'lib/zink',                                  # Zink (SharpGL_Switch)
             'lib/kosmickrisp',                           # KosmicKrisp and its Vulkan loader (SharpVK_Switch)
             'lib/metalvr', 'share/licenses/metalvr',     # MetalVR (MacOS/metalvrd goes with bin)
-            'lib/dxvk',                                  # DXVK 1.10 for MetalSharp's own DXVK lane; the VKD3D lane
-                                                         # brings its own (share/metalsharp/vkd3d/dxvk)
+            'lib/dxvk',                                  # MetalSharp's own DXVK lane; the VKD3D / DXVK lane brings
+                                                         # its own (share/metalsharp/vkd3d/dxvk, MetalVulkan 7.0)
         ],
         # share/metalsharp: the D3DMetal runtimes, the VKD3D / DXVK lane and the lane settings stay. Unity/Mono,
         # FNA/XNA, FAudio, Goldberg, Steam, the launcher shims (WFDXCompat), redistributables and MetalSharp's
@@ -364,7 +375,7 @@ def remove(path):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--arch', choices=sorted(ARCHES), default='arm64')
-    p.add_argument('--stage', type=Path, help='The MetalSharp Wine 8.0 release, unpacked (default per --arch)')
+    p.add_argument('--stage', type=Path, help='The MetalSharp Wine 9.0 release, unpacked (default per --arch)')
     p.add_argument('--build', type=Path, help="Wine build tree with the patched ntdll.so, winemac.so and imm32.dll")
     p.add_argument('--icon', type=Path,
                    default=Path('/Volumes/AverySSD/BedrockOnMacOS/sites/blockintosh/dist/assets/blockintosh-icon.png'))
@@ -431,6 +442,14 @@ def main():
             # The x86_64 app's share/metalsharp/etc already holds the lanes' settings files MetalSharp starts from.
             for name in LANE_CONFIGS:
                 shutil.copy2(LANE_CONFIG_SOURCE / name, share / 'assets/wine/etc' / name)
+            lane = work / 'lib/vkd3d-proton/x86_64-windows'
+            run('osslsigncode', 'verify', '-CAfile', str(LANE_NGX / 'mullion-ngx.pem'), '-in', str(LANE_NGX / 'nvngx.dll'),
+                stdout=subprocess.DEVNULL)
+            for name in ('nvngx.dll', 'nvapi64.dll'):
+                data = (LANE_NGX / name).read_bytes()
+                if data[64:80] != b'Wine builtin DLL':
+                    raise RuntimeError(name + ' has no Wine builtin marker')
+                shutil.copy2(LANE_NGX / name, lane / name)
         dxvk = work / 'lib/dxvk'
         if cfg['dxvk_keep'] is not None and not args.skip_removals:
             for path in sorted(dxvk.rglob('*'), reverse=True):
