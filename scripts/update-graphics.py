@@ -7,7 +7,7 @@ re-signed with the Developer ID (identifier, entitlements and requirements prese
 engine's install receipt and BedrockOnMacOS's sources.lock.json take the new record's hash, as the launcher's
 require_integration() checks them.
 
-  update-blockintosh-engines.py --vkd3d-arm64 DIR --vkd3d-x86_64 DIR --moltenvk DIR --mullion-commit SHA \
+  update-graphics.py --vkd3d-arm64 DIR --vkd3d-x86_64 DIR --moltenvk DIR --mullion-commit SHA \
       --vkd3d-commit SHA --vkd3d-version 5.4
 
 With --app PATH (and --arch arm64 or x86_64), one Blockintosh Wine app is updated in place instead (a release being
