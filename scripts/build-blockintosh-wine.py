@@ -29,6 +29,7 @@ app keeps MetalSharp-Wine-x86_64.app's layout and bundle ID (com.metalsharp.wine
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -38,17 +39,23 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT.parent
-FEX_ROOT = Path('/Volumes/AverySSD/MetalSharp-Wine-Arm64-FEX')
+# Checkouts this build reads, named by the environment (default: next to this repository):
+#   BOM_METALSHARP_WINE  a MetalSharp Wine checkout: its llvm-mingw toolchain (llvm-strip) and signing/ (the profile)
+#   BOM_BEDROCK          a BedrockOnMacOS checkout: the Blockintosh icon
+#   BOM_LANE_CONFIGS     MetalVulkan's install folder: vkd3d.conf and dxvk.conf
+#   BOM_SIGN_IDENTITY    the Developer ID Application identity to sign with (required)
+METALSHARP_WINE = Path(os.environ.get('BOM_METALSHARP_WINE', WORK / 'MetalSharp-Wine'))
+BEDROCK = Path(os.environ.get('BOM_BEDROCK', WORK / 'BedrockOnMacOS'))
 # llvm-mingw built the arm64 build's PE files; MinGW GCC built the x86_64 build's, whose COFF symbol tables llvm-strip
 # rejects, so that build uses GNU strip. Both keep every loaded section byte for byte.
-STRIP = {'arm64': FEX_ROOT / 'toolchain/llvm-mingw-20261020-release-orig/bin/llvm-strip',
-         'x86_64': Path('/opt/homebrew/bin/x86_64-w64-mingw32-strip')}
+STRIP = {'arm64': METALSHARP_WINE / 'toolchain/llvm-mingw-20261020-release-orig/bin/llvm-strip',
+         'x86_64': Path(shutil.which('x86_64-w64-mingw32-strip') or '/opt/homebrew/bin/x86_64-w64-mingw32-strip')}
 VERSION = '5.0'
 ICON = 'Blockintosh-Wine'
 # The lanes' settings files for DLSS, ray tracing and MetalFX experiments: VKD3D-Proton's vkd3d.conf and its
 # DXGI/D3D11 side's dxvk.conf (MetalVulkan's install files), put next to mullion.conf.
 LANE_CONFIGS = ['vkd3d.conf', 'dxvk.conf']
-LANE_CONFIG_SOURCE = Path('/Volumes/AverySSD/MetalSharp-Wine-main-build/src/metalvulkan/install')
+LANE_CONFIG_SOURCE = Path(os.environ.get('BOM_LANE_CONFIGS', WORK / 'metalvulkan/install'))
 # arm64: the VKD3D lane's own NGX core and NVAPI (DLSS on MetalFX), from MetalVulkan 7.0's vkd3d-proton-v7.0-arm64
 # release asset, with the certificate nvngx.dll's signature is checked against. MetalSharp Wine 9.0's arm64 release
 # left them out of lib/vkd3d-proton (MetalSharp-Wine #104), so DLSS on that lane fell back to Mullion's builtins.
@@ -378,10 +385,11 @@ def main():
     p.add_argument('--stage', type=Path, help='The MetalSharp Wine 9.0 release, unpacked (default per --arch)')
     p.add_argument('--build', type=Path, help="Wine build tree with the patched ntdll.so, winemac.so and imm32.dll")
     p.add_argument('--icon', type=Path,
-                   default=Path('/Volumes/AverySSD/BedrockOnMacOS/sites/blockintosh/dist/assets/blockintosh-icon.png'))
+                   default=BEDROCK / 'sites/blockintosh/dist/assets/blockintosh-icon.png')
     p.add_argument('--output', type=Path, help='The app to write (default dist/<name>.app)')
-    p.add_argument('--identity', default='Developer ID Application: AVERY ALEXANDER FELTS (TQK8H7V7RP)')
-    p.add_argument('--profile', type=Path, default=FEX_ROOT / 'signing/MetalSharp_Wine.provisionprofile',
+    p.add_argument('--identity', default=os.environ.get('BOM_SIGN_IDENTITY'),
+                   help='Developer ID Application identity (default: $BOM_SIGN_IDENTITY)')
+    p.add_argument('--profile', type=Path, default=METALSHARP_WINE / 'signing/MetalSharp_Wine.provisionprofile',
                    help='arm64 only: the profile granting the cross-architecture entitlement')
     p.add_argument('--skip-removals', action='store_true', help='Keep every file (for bisecting)')
     p.add_argument('--skip-strip', action='store_true', help='Keep debug info (for bisecting)')
@@ -389,6 +397,11 @@ def main():
     p.add_argument('--skip-dylib-prune', action='store_true', help='Keep every lib/*.dylib (for bisecting)')
     p.add_argument('--keep-metalsharp-share', action='store_true', help='Keep all of share/metalsharp (for bisecting)')
     args = p.parse_args()
+    # Blockintosh runs only Developer ID signed runtimes, and FEX's cross-architecture entitlement needs the profile
+    if not (args.identity or '').startswith('Developer ID Application:'):
+        p.error('--identity or BOM_SIGN_IDENTITY must name a Developer ID Application identity')
+    if args.arch == 'arm64' and not args.profile.is_file():
+        p.error(f'arm64 needs the provisioning profile with the cross-architecture entitlement: {args.profile}')
     arch, cfg = args.arch, ARCHES[args.arch]
     stage, build = args.stage or cfg['stage'], args.build or cfg['build']
     app = (args.output or ROOT.parent / 'dist' / (cfg['name'] + '.app')).resolve()
