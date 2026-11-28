@@ -1,12 +1,12 @@
-wine.patch (arm64): MetalSharp Wine source/wine 3306e224e0d04f9e0eaa9f88454eff25eb876214 (MetalSharp Wine 9.0)
-wine-x86_64.patch: MetalSharp Wine's x86_64 Wine beeebeebd001c143dfe0b1b57d4111398c56759b (WineForge 11.17 + MetalSharp;
-  source/wine-x86_64 in MetalSharp Wine 9.0)
+wine.patch (arm64): MetalSharp Wine source/wine 4baf68bd767aff04f3671cb8a80adca41c9a3eaf (MetalSharp Wine 11.0)
+wine-x86_64.patch: MetalSharp Wine source/wine-x86_64 2922c21167b5d0862b1252fe647d2e4c8b9b4626 (WineForge 11.22 +
+  MetalSharp; MetalSharp Wine 11.0)
 0001-default-vkd3d-feature-level-12_2.patch: included in both of the above
-Graphics, unpatched, as MetalSharp Wine 9.0 (61b045cdcbb) ships them:
+Graphics, unpatched, as MetalSharp Wine 11.0 (32793891a75) ships them:
   MetalVulkan v7.0 eda88e6a9328593316d67d16b26496e27148a55f: the VKD3D / DXVK lane (VKD3D-Proton for D3D12, DXVK for
-    D3D11 down to D3D3) and its MoltenVK; on arm64 the lane's signed NGX core and NVAPI come from MetalVulkan v7.0's
-    vkd3d-proton-v7.0-arm64 release asset, which the 9.0 arm64 release left out
-  Mullion 2a311095d29d430c3cbbf6f830ee8207ce3e5067 (aaf2tbz/mullion metalsharp-2.1-main)
+    D3D11 down to D3D3) and its MoltenVK, with the lane's signed NGX core and NVAPI
+  Mullion e2c7adc1828a4b9e03135a08e895c1f63f73fac3 (aaf2tbz/mullion metalsharp-2.1-main), NGX cores signed by its
+    Sign NGX cores workflow
   WineMetalGL 4.1.0 (c5c1a35)
-  FEX c40db97e3eace0d4bd3b35083f3e695554d18957
+  FEX 2b0ddfd848aee1cfadfea0b371b3f7ed16a9e855
   D3DMetal (x86_64): Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified

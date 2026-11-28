@@ -9,17 +9,17 @@ the runtimes, for anyone working on Blockintosh or curious how it runs.
 
 ## The two builds
 
-- **arm64 (FEX)**, `Blockintosh Wine.app`: Wine 11.20 for Apple silicon, running x86-64 Minecraft through FEX.
+- **arm64 (FEX)**, `Blockintosh Wine.app`: Wine 11.22 for Apple silicon, running x86-64 Minecraft through FEX.
   - **DirectX 12 ray tracing** (Minecraft's Ray Traced mode and RTX resource packs) on
     [MetalVulkan](https://github.com/metalsharp/MetalVulkan) 7.0's VKD3D / DXVK lane: VKD3D-Proton for Direct3D
     12, DXVK for Direct3D 11 down to 3, on MoltenVK.
   - **DLSS** through MetalFX's temporal scaler, at the scale `METALSHARP_DLSS_SCALE` names (Performance,
     Balanced, Quality, ...), on the VKD3D lane and on Mullion.
-  - Mullion 2a311095 and WineMetalGL 4.1.0.
-- **x86_64 (Rosetta)**, `Blockintosh Wine x86_64.app`: MetalSharp Wine's x86_64 Wine 11.17 under Rosetta 2.
+  - Mullion e2c7adc1 and WineMetalGL 4.1.0.
+- **x86_64 (Rosetta)**, `Blockintosh Wine x86_64.app`: MetalSharp Wine's x86_64 Wine 11.22 under Rosetta 2.
   - **D3DMetal**: Apple's Direct3D 12 and 11 from Game Porting Toolkit 3.0 and 4.0 beta 3, unmodified and
     Apple-signed, with Apple's `nvngx-on-metalfx` for DLSS.
-  - Mullion 2a311095 (Direct3D 12, 11 and 10, with ray tracing and DLSS on MetalFX), the VKD3D / DXVK lane
+  - Mullion e2c7adc1 (Direct3D 12, 11 and 10, with ray tracing and DLSS on MetalFX), the VKD3D / DXVK lane
     (MetalVulkan 7.0, Direct3D 12 down to 3) and WineMetalGL 4.1.0.
 
 Both need macOS 15 or later on Apple silicon. On the arm64 build, 32-bit x86 programs need macOS 26.4 or later.
@@ -29,7 +29,8 @@ The x86_64 build needs Rosetta 2.
 
 | Release | Base | Graphics | Blockintosh |
 |---|---|---|---|
-| [5.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v5.0) (latest) | MetalSharp Wine 9.0 | MetalVulkan 7.0, Mullion 2a311095, WineMetalGL 4.1.0 | |
+| [6.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v6.0) (latest) | MetalSharp Wine 11.0 | MetalVulkan 7.0, Mullion e2c7adc1, WineMetalGL 4.1.0 | |
+| [5.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v5.0) | MetalSharp Wine 9.0 | MetalVulkan 7.0, Mullion 2a311095, WineMetalGL 4.1.0 | |
 | [4.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v4.0) | MetalSharp Wine 8.0 | VKD3D-Proton-MacOS 6.0, Mullion alpha 4 (f62d816a), WineMetalGL 4.0.0 | |
 | [3.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v3.0) | MetalSharp Wine 6.0 | VKD3D-Proton-MacOS 5.4, Mullion 5b9d0fd7 | bundled from 0.6.7 build 79.5 |
 | [2.0](https://github.com/aaf2tbz/blockintosh-wine/releases/tag/v2.0) | MetalSharp Wine 6.0 | VKD3D-Proton-MacOS 5.3, Mullion f5dad40e | |
@@ -40,7 +41,7 @@ Each release has:
 | | |
 |---|---|
 | `Blockintosh-Wine-<version>-arm64.zip` | `Blockintosh Wine.app`, and Blockintosh's arm64 game hosts `MinecraftFEXGameHost.app` and `MinecraftPreviewFEXGameHost.app`. All signed with a Developer ID and the provisioning profile that grants FEX's cross-architecture entitlement: the runtime's loader starts a host with 4K pages, which macOS allows only for an entitled binary |
-| `Blockintosh-Wine-<version>-x86_64.zip` | `Blockintosh Wine x86_64.app`, and the x86_64 game hosts `MinecraftGameHost.app` and `MinecraftPreviewGameHost.app`, signed with a Developer ID |
+| `Blockintosh-Wine-<version>-x86_64.zip` | `Blockintosh Wine x86_64.app`, and the x86_64 game hosts `MinecraftGameHost.app` and `MinecraftPreviewGameHost.app`. All signed with a Developer ID (the hosts from 6.0) |
 | `SHA256SUMS` | checksums of both |
 
 Each release's patches and scripts are on its `release/<version>` branch; `main` follows the latest.
@@ -58,7 +59,7 @@ python3 scripts/install-metalsharp.py
 This downloads the arm64 release with the GitHub CLI (`gh`). Or install a zip you downloaded:
 
 ```bash
-python3 scripts/install-metalsharp.py --archive ~/Downloads/Blockintosh-Wine-5.0-arm64.zip
+python3 scripts/install-metalsharp.py --archive ~/Downloads/Blockintosh-Wine-6.0-arm64.zip
 ```
 
 It checks the zip's SHA-256, then:

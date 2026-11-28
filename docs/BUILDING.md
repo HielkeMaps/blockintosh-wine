@@ -7,9 +7,9 @@ source, and `scripts/build-blockintosh-wine.py` assembles the app around them.
 ## What you need
 
 - macOS 15 or later on Apple silicon, with the Xcode command line tools.
-- The MetalSharp Wine release this branch is based on (9.0 on `main`; `patches/BASES.txt` names it):
-  - arm64: the relocatable folder from `metalsharp-wine-9.0-arm64.tar.xz`;
-  - x86_64: `MetalSharp-Wine-x86_64.app` from `MetalSharp-Wine-9.0-x86_64.zip`.
+- The MetalSharp Wine release this branch is based on (11.0 on `main`; `patches/BASES.txt` names it):
+  - arm64: the relocatable folder from `metalsharp-wine-11.0-arm64.tar.xz`;
+  - x86_64: `MetalSharp-Wine-x86_64.app` from `MetalSharp-Wine-11.0-x86_64.zip` (the notarized release asset).
 - A Wine build tree of the matching source, with the patch applied:
   - arm64: [MetalSharp Wine](https://github.com/metalsharp/MetalSharp-Wine)'s `source/wine` at the commit
     `patches/BASES.txt` names, with `patches/wine.patch`;
@@ -20,8 +20,9 @@ source, and `scripts/build-blockintosh-wine.py` assembles the app around them.
   `docs/X86_64.md` describe configuring those trees.
 - A MetalSharp Wine checkout, for its llvm-mingw toolchain (`llvm-strip`) and, to sign the arm64 app with a
   Developer ID, its provisioning profile. On x86_64, MinGW's `x86_64-w64-mingw32-strip` (Homebrew `mingw-w64`).
-- arm64: the VKD3D lane's signed NGX core and NVAPI from MetalVulkan 7.0's `vkd3d-proton-v7.0-arm64` release, in
-  `downloads/metalvulkan-ngx-v7.0` next to this repository. `osslsigncode` checks the core's signature.
+- arm64: `mullion-ngx.pem`, the certificate the VKD3D lane's NGX core is signed with, in
+  `downloads/metalvulkan-ngx-v7.0` next to this repository. The release ships the core; `osslsigncode` checks that
+  it's there and signed, and the build stops if it isn't.
 
 ## Settings
 
@@ -49,7 +50,7 @@ The script:
 - removes what Minecraft doesn't use: .NET, web pages, Steam, Unity/FNA/XNA, launcher shims, MetalSharp's tools,
   the compilers, Zink, KosmicKrisp and MetalVR;
 - strips debug info, leaving D3DMetal and the signed NGX cores as they are;
-- on arm64, adds the VKD3D lane's NGX core and NVAPI;
+- on arm64, checks the VKD3D lane's NGX core and NVAPI;
 - adds the icon, writes the app's record of what it was built from, and signs it.
 
 `--help` lists the options for bisecting a problem build, such as keeping the files the script would remove.
@@ -75,7 +76,10 @@ and `--mullion-commit` names Mullion's commit. Only 3.0 needed it; later release
 ## Game hosts
 
 Blockintosh's game hosts (`MinecraftFEXGameHost.app` and the others) are built by BedrockOnMacOS's
-`scripts/build-game-host.py`, against the runtime installed at its final path.
+`scripts/build-game-host.py`, against the runtime installed at its final path. With `BOM_FEX_HOST_SIGN_IDENTITY`,
+`BOM_FEX_HOST_PROFILE` and `BOM_FEX_HOST_BUNDLE_ID` set, it signs the arm64 hosts with a Developer ID and the
+profile. It signs the x86_64 hosts ad hoc, so re-sign those with the Developer ID, hardened runtime, a timestamp,
+and the entitlements of the x86_64 runtime's loader (`lib/wine/x86_64-unix/wine`).
 
 ## Testing
 

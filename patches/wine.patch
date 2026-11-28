@@ -1,15 +1,15 @@
 diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
 new file mode 100644
-index 00000000000..819e07a2243
+index 00000000000..e0ea36feef6
 --- /dev/null
 +++ b/BLOCKINTOSH_VERSION
 @@ -0,0 +1 @@
-+5.0
++6.0
 diff --git a/configure b/configure
-index 47a863348f9..d2aaac0789f 100755
+index c4504c0ecd4..d0915f7de15 100755
 --- a/configure
 +++ b/configure
-@@ -23189,8 +23189,8 @@ fi
+@@ -23296,8 +23296,8 @@ fi
  as_fn_append wine_rules "
  dlls/ntdll/unix/version.c: dummy
  	@base=\`GIT_DIR=${wine_srcdir}.git git describe HEAD 2>/dev/null || echo \"wine-\$(PACKAGE_VERSION)\"\`; \
@@ -21,10 +21,10 @@ index 47a863348f9..d2aaac0789f 100755
  programs/winetest/build.rc: dummy
  	@build=\"STRINGTABLE { 1 \\\"\`GIT_DIR=${wine_srcdir}.git git rev-parse HEAD 2>/dev/null\`\\\" }\" && (echo \$\$build | cmp -s - \$@) || echo \$\$build >\$@ || (rm -f \$@ && exit 1)
 diff --git a/configure.ac b/configure.ac
-index e1f768b2a0c..fb063272b36 100644
+index 1b1d990f378..8418cca32bf 100644
 --- a/configure.ac
 +++ b/configure.ac
-@@ -3753,8 +3753,8 @@ dnl Rules for generated source files
+@@ -3768,8 +3768,8 @@ dnl Rules for generated source files
  WINE_APPEND_RULE(
  [dlls/ntdll/unix/version.c: dummy
  	@base=\`GIT_DIR=${wine_srcdir}.git git describe HEAD 2>/dev/null || echo \"wine-\$(PACKAGE_VERSION)\"\`; \
@@ -71,7 +71,7 @@ index b7aeb471e14..23b0fa37d17 100644
  }
  
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index 33a4ebc12df..ec987ab0d72 100644
+index 42f23134e34..fd06ca01feb 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
 @@ -333,6 +333,12 @@ static void set_dll_path(void)
@@ -115,7 +115,7 @@ index 33a4ebc12df..ec987ab0d72 100644
      if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
  
      argv[1] = strdup( wineloader );
-@@ -1410,6 +1437,8 @@ static char *resolve_vkd3d_pe_path( const char *module )
+@@ -1517,6 +1544,8 @@ static char *resolve_vkd3d_pe_path( const char *module )
  
      if (!vkd3d_graphics_backend_enabled()) return NULL;
      name = name ? name + 1 : module;
@@ -147,7 +147,7 @@ index 745d730c6a7..bf78a422642 100644
      {
          if (parent || (backend && *backend)) strcpy( launched_by, "none" );
 diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
-index 11325456ed3..622a1bec39e 100644
+index cf751255729..2c807964714 100644
 --- a/dlls/winemac.drv/cocoa_app.h
 +++ b/dlls/winemac.drv/cocoa_app.h
 @@ -77,6 +77,8 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
@@ -160,7 +160,7 @@ index 11325456ed3..622a1bec39e 100644
      NSArray*    cursorFrames;
      int         cursorFrame;
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index d1c1fb5b66c..c823d0b9a87 100644
+index 7f267c66aa2..ec04da20156 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
 @@ -404,7 +404,9 @@ - (void) dealloc
@@ -235,10 +235,10 @@ index d1c1fb5b66c..c823d0b9a87 100644
  
      - (void) applicationDidUnhide:(NSNotification*)aNotification
 diff --git a/dlls/winemac.drv/cocoa_fullscreen.m b/dlls/winemac.drv/cocoa_fullscreen.m
-index b768c14bce1..33de40211da 100644
+index f50feb5c8b8..e7516f4577f 100644
 --- a/dlls/winemac.drv/cocoa_fullscreen.m
 +++ b/dlls/winemac.drv/cocoa_fullscreen.m
-@@ -53,6 +53,9 @@ - (void) update;
+@@ -55,6 +55,9 @@ - (void) update;
  
  int macdrv_cocoa_fullscreen_available(void)
  {
@@ -249,10 +249,10 @@ index b768c14bce1..33de40211da 100644
  #ifdef MAC_OS_VERSION_27_0
      if (@available(macOS 27.0, *)) return TRUE;
 diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
-index a5ee46de665..3c328a6119d 100644
+index b0decd125c9..e5567fb09d5 100644
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
-@@ -65,6 +65,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+@@ -66,6 +66,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
  
      BOOL enteringFullScreen;
      BOOL exitingFullScreen;
@@ -261,7 +261,7 @@ index a5ee46de665..3c328a6119d 100644
      NSRect nonFullscreenFrame;
      NSTimeInterval enteredFullScreenTime;
  
-@@ -99,6 +101,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+@@ -100,6 +102,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
  
      - (NSInteger) minimumLevelForActive:(BOOL)active;
      - (void) updateFullscreen;
@@ -270,10 +270,10 @@ index a5ee46de665..3c328a6119d 100644
      - (void) postKeyEvent:(NSEvent *)theEvent;
      - (void) postBroughtForwardEvent;
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index 522ff4c2c5f..b0c041cd054 100644
+index eb92e962eff..3d311ea9ba5 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -228,6 +228,12 @@ @interface WineBaseView : NSView
+@@ -229,6 +229,12 @@ @interface WineBaseView : NSView
  @end
  
  
@@ -286,7 +286,7 @@ index 522ff4c2c5f..b0c041cd054 100644
  @interface WineMetalView : WineBaseView
  {
      id<MTLDevice> _device;
-@@ -905,7 +911,7 @@ - (void) setRetinaMode:(BOOL)mode
+@@ -882,7 +888,7 @@ - (void) setRetinaMode:(BOOL)mode
  
      - (CALayer*) makeBackingLayer
      {
@@ -295,7 +295,7 @@ index 522ff4c2c5f..b0c041cd054 100644
          layer.device = _device;
          layer.framebufferOnly = YES;
          layer.magnificationFilter = kCAFilterNearest;
-@@ -1067,11 +1073,27 @@ - (void) adjustFeaturesForState
+@@ -1044,11 +1050,27 @@ - (void) adjustFeaturesForState
              [self setMovable:[self allowsMovingWithMaximized:maximized]];
      }
  
@@ -324,7 +324,7 @@ index 522ff4c2c5f..b0c041cd054 100644
              style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
              !(self.parentWindow || self.latentParentWindow)))
          {
-@@ -1101,6 +1123,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1078,6 +1100,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
          newStyle = macdrv_cocoa_fullscreen_style(self, newStyle);
@@ -355,7 +355,7 @@ index 522ff4c2c5f..b0c041cd054 100644
                  if (self.floating)
                      level++;
              }
-@@ -1840,7 +1866,7 @@ - (void) doOrderOut
+@@ -1843,7 +1869,7 @@ - (void) doOrderOut
      - (void) updateFullscreen
      {
          NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
@@ -364,7 +364,7 @@ index 522ff4c2c5f..b0c041cd054 100644
  
          if (nowFullscreen != fullscreen)
          {
-@@ -2373,8 +2399,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
+@@ -2376,8 +2402,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
  
          if ([menuItem action] == @selector(makeKeyAndOrderFront:))
              ret = [self isKeyWindow] || (!self.disabled && !self.noForeground);
@@ -375,7 +375,7 @@ index 522ff4c2c5f..b0c041cd054 100644
  
          return ret;
      }
-@@ -2512,7 +2538,7 @@ - (void) miniaturize:(id)sender
+@@ -2513,7 +2539,7 @@ - (void) miniaturize:(id)sender
  
      - (void) toggleFullScreen:(id)sender
      {
@@ -384,7 +384,7 @@ index 522ff4c2c5f..b0c041cd054 100644
              [super toggleFullScreen:sender];
      }
  
-@@ -2728,6 +2754,17 @@ - (void) applicationDidUnhide
+@@ -2729,6 +2755,17 @@ - (void) applicationDidUnhide
      /*
       * ---------- NSWindowDelegate methods ----------
       */
@@ -402,7 +402,7 @@ index 522ff4c2c5f..b0c041cd054 100644
      - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)proposedSize
      {
          macdrv_query* query;
-@@ -2817,6 +2854,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2818,6 +2855,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
          macdrv_cocoa_fullscreen_transition(self, YES, YES, NO);
@@ -411,7 +411,7 @@ index 522ff4c2c5f..b0c041cd054 100644
          /* Native activation can reset clipping without changing Win32 geometry. */
          if (macdrv_cocoa_fullscreen_managed(self))
              [self postWindowFrameChanged:self.frame fullscreen:TRUE resizing:FALSE skipSizeMove:TRUE];
-@@ -2827,6 +2866,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2828,6 +2867,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -419,7 +419,7 @@ index 522ff4c2c5f..b0c041cd054 100644
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          macdrv_cocoa_fullscreen_transition(self, NO, YES, NO);
-@@ -2839,6 +2879,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+@@ -2840,6 +2880,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
          macdrv_cocoa_fullscreen_transition(self, YES, YES, YES);
@@ -429,7 +429,7 @@ index 522ff4c2c5f..b0c041cd054 100644
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -2965,9 +3008,11 @@ - (void) windowWillClose:(NSNotification*)notification
+@@ -2964,9 +3007,11 @@ - (void) windowWillClose:(NSNotification*)notification
  
      - (void) windowWillEnterFullScreen:(NSNotification*)notification
      {
@@ -442,7 +442,7 @@ index 522ff4c2c5f..b0c041cd054 100644
      }
  
      - (void) windowWillExitFullScreen:(NSNotification*)notification
-@@ -2977,12 +3022,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
+@@ -2976,12 +3021,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
@@ -455,7 +455,7 @@ index 522ff4c2c5f..b0c041cd054 100644
      - (void)windowWillMiniaturize:(NSNotification *)notification
      {
          [self becameIneligibleParentOrChild];
-@@ -3483,7 +3522,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
+@@ -3480,7 +3519,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
  @autoreleasepool
  {
      OnMainThread(^{
@@ -464,7 +464,7 @@ index 522ff4c2c5f..b0c041cd054 100644
      });
  }
  }
-@@ -3828,7 +3867,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
+@@ -3825,7 +3864,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
          return nil;
      }
  
@@ -473,21 +473,6 @@ index 522ff4c2c5f..b0c041cd054 100644
      if (!offscreen_layer)
      {
          macdrv_release_metal_device(device);
-diff --git a/dlls/winemac.drv/gdi.c b/dlls/winemac.drv/gdi.c
-index 69a0aa7faf0..2eab1927311 100644
---- a/dlls/winemac.drv/gdi.c
-+++ b/dlls/winemac.drv/gdi.c
-@@ -217,8 +217,8 @@ static INT macdrv_GetDeviceCaps(PHYSDEV dev, INT cap)
-         pthread_mutex_unlock(&device_data_mutex);
-         dev = GET_NEXT_PHYSDEV( dev, pGetDeviceCaps );
-         ret = dev->funcs->pGetDeviceCaps( dev, cap );
--        if ((cap == HORZRES || cap == VERTRES) && retina_on)
--            ret *= 2;
-+        /* Wine 11.20's delegated device already reports the current display
-+         * mode, including Retina and per-process MetalFX virtualization. */
-         return ret;
-     }
- 
 diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
 index f156ab410c3..27661ead488 100644
 --- a/dlls/winemac.drv/macdrv_main.c
@@ -531,10 +516,10 @@ index 7900958c8a6..58c6bc74cfa 100644
  
  
 diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
-index 58604d260eb..d16a1e890eb 100644
+index 9340f98c3c6..ef7ee7be6ed 100644
 --- a/dlls/winemac.drv/window.c
 +++ b/dlls/winemac.drv/window.c
-@@ -1828,6 +1828,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+@@ -1848,6 +1848,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
      if (fullscreen || fullscreen != data->fullscreen)
      {
          CGRect rect = (fullscreen && !EqualRect(&data->rects.window, &data->rects.visible)) ? cgrect_from_rect(data->rects.window) : CGRectZero;

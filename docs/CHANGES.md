@@ -2,6 +2,26 @@
 
 What each Blockintosh Wine release changed from the one before. The [releases](https://github.com/aaf2tbz/blockintosh-wine/releases) have the downloads.
 
+## 6.0, from 5.0
+
+- **Base**: MetalSharp Wine 11.0 (9.0 before). See the
+  [MetalSharp Wine 11.0 notes](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v11.0). For Minecraft:
+  - **Wine 11.22 on both builds**. The x86_64 build moves up from 11.17, to the same Wine as arm64.
+  - **FEX** (arm64): fixes for a race on FEX's thread list during code invalidation, a deadlock on its
+    code-invalidation lock, null calls faulting with FEX's own registers, and the parity flag across exception
+    handlers.
+  - **No freezes when a program is started**: Wine starts programs with `posix_spawn` instead of forking twice.
+  - **Mullion e2c7adc1** (from 2a311095), with its NGX cores signed by Mullion's signing workflow on both builds.
+- **DLSS on the arm64 VKD3D lane comes with the base**: 11.0's arm64 release ships the lane's signed NGX core and
+  NVAPI, so the build no longer adds them. It checks that the core is there and signed, and stops if it isn't.
+- **Wine** (`patches/wine.patch`, `patches/wine-x86_64.patch`): the same Blockintosh changes on 11.0's sources.
+  - The `winemac` hunk that stopped `GetDeviceCaps` doubling `HORZRES` / `VERTRES` on Retina displays is dropped:
+    Wine 11.22 does that itself.
+  - On x86_64, the build-string rule is ported to 11.0's `configure.ac`.
+- **Signing**: the x86_64 game hosts are signed with the Developer ID too, with hardened runtime and the x86_64
+  loader's entitlements (5.0 signed them ad hoc). `build-blockintosh-wine.py` requires a Developer ID.
+- **Build**: the build string is `wine-11.22 (Blockintosh Wine 6.0)`.
+
 ## 5.0, from 4.0
 
 - **Base**: MetalSharp Wine 9.0 (8.0 before). See the

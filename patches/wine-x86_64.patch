@@ -1,45 +1,45 @@
 diff --git a/BLOCKINTOSH_VERSION b/BLOCKINTOSH_VERSION
 new file mode 100644
-index 00000000..819e07a2
+index 00000000000..e0ea36feef6
 --- /dev/null
 +++ b/BLOCKINTOSH_VERSION
 @@ -0,0 +1 @@
-+5.0
++6.0
 diff --git a/configure b/configure
-index 3ee8b042..65c068b7 100755
+index 17ff10cf907..4cc34f3e638 100755
 --- a/configure
 +++ b/configure
-@@ -23334,8 +23334,8 @@ fi
+@@ -23286,8 +23286,8 @@ fi
  as_fn_append wine_rules "
  dlls/ntdll/unix/version.c: dummy
  	@base=\`GIT_DIR=${wine_srcdir}.git git describe HEAD 2>/dev/null || echo \"wine-\$(PACKAGE_VERSION)\"\`; \\
 -	metalsharp=\`sed -n -e '1{s/^MetalSharp version[[:space:]]*//;s/^[[:space:]]*//;s/[[:space:]]*\$\$//;p;q;}' ${wine_srcdir}METALSHARP_VERSION 2>/dev/null\`; \\
--	test -z \"\$\$metalsharp\" || base=\"\$\$base (MetalSharp \$\$metalsharp)\"; \\
+-	test -z \"\$\$metalsharp\" || base=\"\$\$base (MetalSharp Wine \$\$metalsharp)\"; \\
 +	metalsharp=\`sed -n -e '1{s/^MetalSharp version[[:space:]]*//;s/^[[:space:]]*//;s/[[:space:]]*\$\$//;p;q;}' ${wine_srcdir}BLOCKINTOSH_VERSION 2>/dev/null\`; \\
 +	test -z \"\$\$metalsharp\" || base=\"\$\$base (Blockintosh Wine \$\$metalsharp)\"; \\
  	version=\`printf '%s\n' \"\$\$base\" | sed -n -e '\$\$s/\(.*\)/const char wine_build[] = \"\\1\";/p'\` && (echo \$\$version | cmp -s - \$@) || echo \$\$version >\$@ || (rm -f \$@ && exit 1)
  programs/winetest/build.rc: dummy
  	@build=\"STRINGTABLE { 1 \\\"\`GIT_DIR=${wine_srcdir}.git git rev-parse HEAD 2>/dev/null\`\\\" }\" && (echo \$\$build | cmp -s - \$@) || echo \$\$build >\$@ || (rm -f \$@ && exit 1)
 diff --git a/configure.ac b/configure.ac
-index 3b69143e..204d8b20 100644
+index 2ca40da9fb8..904dd7daa2f 100644
 --- a/configure.ac
 +++ b/configure.ac
-@@ -3810,8 +3810,8 @@ dnl Rules for generated source files
+@@ -3754,8 +3754,8 @@ dnl Rules for generated source files
  WINE_APPEND_RULE(
  [dlls/ntdll/unix/version.c: dummy
- 	@base=\`GIT_DIR=${wine_srcdir}.git git describe HEAD 2>/dev/null || echo \"wine-\$(PACKAGE_VERSION)\"\`; \
--	metalsharp=\`sed -n -e '1{s/^MetalSharp version[[:space:]]*//;s/^[[:space:]]*//;s/[[:space:]]*\$\$//;p;q;}' ${wine_srcdir}METALSHARP_VERSION 2>/dev/null\`; \
--	test -z "\$\$metalsharp" || base="\$\$base (MetalSharp \$\$metalsharp)"; \
-+	metalsharp=\`sed -n -e '1{s/^MetalSharp version[[:space:]]*//;s/^[[:space:]]*//;s/[[:space:]]*\$\$//;p;q;}' ${wine_srcdir}BLOCKINTOSH_VERSION 2>/dev/null\`; \
-+	test -z "\$\$metalsharp" || base="\$\$base (Blockintosh Wine \$\$metalsharp)"; \
- 	version=\`printf '%s\n' "\$\$base" | sed -n -e '\$\$s/\(.*\)/const char wine_build[[]] = \"\\1\";/p'\` && (echo \$\$version | cmp -s - \$[@]) || echo \$\$version >\$[@] || (rm -f \$[@] && exit 1)
+ 	@base=\`GIT_DIR=${wine_srcdir}.git git describe HEAD 2>/dev/null || echo \"wine-\$(PACKAGE_VERSION)\"\`; \\
+-	metalsharp=\`sed -n -e '1{s/^MetalSharp version[[[:space:]]]*//;s/^[[[:space:]]]*//;s/[[[:space:]]]*\$\$//;p;q;}' ${wine_srcdir}METALSHARP_VERSION 2>/dev/null\`; \\
+-	test -z \"\$\$metalsharp\" || base=\"\$\$base (MetalSharp Wine \$\$metalsharp)\"; \\
++	metalsharp=\`sed -n -e '1{s/^MetalSharp version[[[:space:]]]*//;s/^[[[:space:]]]*//;s/[[[:space:]]]*\$\$//;p;q;}' ${wine_srcdir}BLOCKINTOSH_VERSION 2>/dev/null\`; \\
++	test -z \"\$\$metalsharp\" || base=\"\$\$base (Blockintosh Wine \$\$metalsharp)\"; \\
+ 	version=\`printf '%s\n' \"\$\$base\" | sed -n -e '\$\$s/\(.*\)/const char wine_build[[]] = \"\\1\";/p'\` && (echo \$\$version | cmp -s - \$[@]) || echo \$\$version >\$[@] || (rm -f \$[@] && exit 1)
  programs/winetest/build.rc: dummy
  	@build=\"STRINGTABLE { 1 \\\"\`GIT_DIR=${wine_srcdir}.git git rev-parse HEAD 2>/dev/null\`\\\" }\" && (echo \$\$build | cmp -s - \$[@]) || echo \$\$build >\$[@] || (rm -f \$[@] && exit 1)
 diff --git a/dlls/imm32/imm.c b/dlls/imm32/imm.c
-index 43f56268..577dcea9 100644
+index b7aeb471e14..23b0fa37d17 100644
 --- a/dlls/imm32/imm.c
 +++ b/dlls/imm32/imm.c
-@@ -3140,6 +3140,10 @@ BOOL WINAPI ImmTranslateMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
+@@ -3146,6 +3146,10 @@ BOOL WINAPI ImmTranslateMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
      return count > 0;
  }
  
@@ -50,7 +50,7 @@ index 43f56268..577dcea9 100644
  /***********************************************************************
  *		ImmProcessKey(IMM32.@)
  *       ( Undocumented, called from user32.dll )
-@@ -3153,6 +3157,7 @@ BOOL WINAPI ImmProcessKey( HWND hwnd, HKL hkl, UINT vkey, LPARAM lparam, DWORD u
+@@ -3159,6 +3163,7 @@ BOOL WINAPI ImmProcessKey( HWND hwnd, HKL hkl, UINT vkey, LPARAM lparam, DWORD u
  
      TRACE( "hwnd %p, hkl %p, vkey %#x, lparam %#Ix, unknown %#lx\n", hwnd, hkl, vkey, lparam, unknown );
  
@@ -58,7 +58,7 @@ index 43f56268..577dcea9 100644
      if (hkl != GetKeyboardLayout( 0 )) return FALSE;
      if (!(imc = get_imc_data( ImmGetContext( hwnd ) ))) return FALSE;
      if (!(ime = imc_select_ime( imc ))) return FALSE;
-@@ -3214,7 +3219,10 @@ BOOL WINAPI ImmGetHotKey(DWORD hotkey, UINT *modifiers, UINT *key, HKL *hkl)
+@@ -3220,7 +3225,10 @@ BOOL WINAPI ImmGetHotKey(DWORD hotkey, UINT *modifiers, UINT *key, HKL *hkl)
   */
  BOOL WINAPI ImmDisableLegacyIME(void)
  {
@@ -71,10 +71,10 @@ index 43f56268..577dcea9 100644
  }
  
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index 1638eb10..dfb0898e 100644
+index 666d95254ae..95aaafaddb2 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
-@@ -334,6 +334,37 @@ static void set_metalsharp_runtime_defaults(void)
+@@ -335,6 +335,37 @@ static void set_metalsharp_runtime_defaults(void)
                                              "../../share/metalsharp/runtime/d3dmetal-gptk4-beta3", NULL };
      char *dir;
  
@@ -110,9 +110,9 @@ index 1638eb10..dfb0898e 100644
 +    }
 +
      if (!dll_dir) return;
-     if ((!getenv( "WFDXCOMPAT_RUNTIME_DIR" ) || !getenv( "WFDXCOMPAT_RUNTIME_DIR" )[0]) &&
-         (dir = metalsharp_runtime_dir( wfdxcompat, "x86_64-windows/wfdx-launchers-v1.dll" )))
-@@ -1477,6 +1508,8 @@ static char *resolve_vkd3d_lane_pe_path( const char *module, USHORT machine )
+     /* MoltenVK logs its whole feature list at info level on every instance; keep errors only */
+     setenv( "MVK_CONFIG_LOG_LEVEL", "1", 0 );
+@@ -1586,6 +1617,8 @@ static char *resolve_vkd3d_lane_pe_path( const char *module, USHORT machine )
  
      if (!vkd3d_lane_enabled()) return NULL;
      name = name ? name + 1 : module;
@@ -122,7 +122,7 @@ index 1638eb10..dfb0898e 100644
      {
          for (i = 0; i < ARRAY_SIZE(vkd3d_names); i++)
 diff --git a/dlls/ntdll/unix/saved_resolution.c b/dlls/ntdll/unix/saved_resolution.c
-index 85a00623..562c3c71 100644
+index 85a00623fb0..562c3c71ce3 100644
 --- a/dlls/ntdll/unix/saved_resolution.c
 +++ b/dlls/ntdll/unix/saved_resolution.c
 @@ -255,6 +255,24 @@ static void init_launched_by( const char *exe )
@@ -161,10 +161,10 @@ index 85a00623..562c3c71 100644
      if (!files[0] && !files[1] && !lines[0] && !swapchain) return;
      for (i = 0; i < 2; i++)
 diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
-index e2f25c6c..ccb6e4bc 100644
+index cf751255729..2c807964714 100644
 --- a/dlls/winemac.drv/cocoa_app.h
 +++ b/dlls/winemac.drv/cocoa_app.h
-@@ -79,6 +79,8 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
+@@ -77,6 +77,8 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
      NSMutableDictionary* originalDisplayModes;
      NSMutableDictionary* latentDisplayModes;
      BOOL displaysCapturedForFullscreen;
@@ -174,7 +174,7 @@ index e2f25c6c..ccb6e4bc 100644
      NSArray*    cursorFrames;
      int         cursorFrame;
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index 25a7e1a6..870314c2 100644
+index 0886a9e63ad..a7284197cf1 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
 @@ -404,7 +404,9 @@ - (void) dealloc
@@ -249,10 +249,10 @@ index 25a7e1a6..870314c2 100644
  
      - (void) applicationDidUnhide:(NSNotification*)aNotification
 diff --git a/dlls/winemac.drv/cocoa_fullscreen.m b/dlls/winemac.drv/cocoa_fullscreen.m
-index 5f700a1c..4332b244 100644
+index f4afbd537e6..6d88df5dc2f 100644
 --- a/dlls/winemac.drv/cocoa_fullscreen.m
 +++ b/dlls/winemac.drv/cocoa_fullscreen.m
-@@ -53,6 +53,9 @@ - (void) update;
+@@ -55,6 +55,9 @@ - (void) update;
  
  int macdrv_cocoa_fullscreen_available(void)
  {
@@ -263,7 +263,7 @@ index 5f700a1c..4332b244 100644
  #ifdef MAC_OS_VERSION_27_0
      if (@available(macOS 27.0, *)) return TRUE;
 diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
-index 13915771..fdda8779 100644
+index b0decd125c9..e5567fb09d5 100644
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
 @@ -66,6 +66,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
@@ -284,10 +284,10 @@ index 13915771..fdda8779 100644
      - (void) postKeyEvent:(NSEvent *)theEvent;
      - (void) postBroughtForwardEvent;
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index f8d2148f..9179e422 100644
+index 228551cf044..775fc4a7cb7 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -1194,11 +1194,27 @@ - (void) adjustFeaturesForState
+@@ -1130,11 +1130,27 @@ - (void) adjustFeaturesForState
              [self setMovable:[self allowsMovingWithMaximized:maximized]];
      }
  
@@ -316,7 +316,7 @@ index f8d2148f..9179e422 100644
              style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
              !(self.parentWindow || self.latentParentWindow)))
          {
-@@ -1228,6 +1244,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1164,6 +1180,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
          newStyle = macdrv_cocoa_fullscreen_style(self, newStyle);
@@ -329,7 +329,7 @@ index f8d2148f..9179e422 100644
  
          self.preventsAppActivation = wf->prevents_app_activation;
  
-@@ -1324,13 +1346,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+@@ -1260,13 +1282,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
  
              captured = (fullscreen || [self screen]) && [[WineApplicationController sharedController] areDisplaysCaptured];
  
@@ -347,7 +347,7 @@ index f8d2148f..9179e422 100644
                  if (self.floating)
                      level++;
              }
-@@ -1997,7 +2017,7 @@ - (void) doOrderOut
+@@ -1929,7 +1949,7 @@ - (void) doOrderOut
      - (void) updateFullscreen
      {
          NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
@@ -356,7 +356,7 @@ index f8d2148f..9179e422 100644
  
          if (nowFullscreen != fullscreen)
          {
-@@ -2530,8 +2550,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
+@@ -2462,8 +2482,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
  
          if ([menuItem action] == @selector(makeKeyAndOrderFront:))
              ret = [self isKeyWindow] || (!self.disabled && !self.noForeground);
@@ -367,7 +367,7 @@ index f8d2148f..9179e422 100644
  
          return ret;
      }
-@@ -2669,7 +2689,7 @@ - (void) miniaturize:(id)sender
+@@ -2599,7 +2619,7 @@ - (void) miniaturize:(id)sender
  
      - (void) toggleFullScreen:(id)sender
      {
@@ -376,7 +376,7 @@ index f8d2148f..9179e422 100644
              [super toggleFullScreen:sender];
      }
  
-@@ -2885,6 +2905,17 @@ - (void) applicationDidUnhide
+@@ -2815,6 +2835,17 @@ - (void) applicationDidUnhide
      /*
       * ---------- NSWindowDelegate methods ----------
       */
@@ -394,7 +394,7 @@ index f8d2148f..9179e422 100644
      - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)proposedSize
      {
          macdrv_query* query;
-@@ -2974,6 +3005,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2904,6 +2935,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
          macdrv_cocoa_fullscreen_transition(self, YES, YES, NO);
@@ -403,7 +403,7 @@ index f8d2148f..9179e422 100644
          /* Native activation can reset clipping without changing Win32 geometry. */
          if (macdrv_cocoa_fullscreen_managed(self))
              [self postWindowFrameChanged:self.frame fullscreen:TRUE resizing:FALSE skipSizeMove:TRUE];
-@@ -2984,6 +3017,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2914,6 +2947,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -411,7 +411,7 @@ index f8d2148f..9179e422 100644
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          macdrv_cocoa_fullscreen_transition(self, NO, YES, NO);
-@@ -2996,6 +3030,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+@@ -2926,6 +2960,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
          macdrv_cocoa_fullscreen_transition(self, YES, YES, YES);
@@ -421,7 +421,7 @@ index f8d2148f..9179e422 100644
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3122,9 +3159,11 @@ - (void) windowWillClose:(NSNotification*)notification
+@@ -3050,9 +3087,11 @@ - (void) windowWillClose:(NSNotification*)notification
  
      - (void) windowWillEnterFullScreen:(NSNotification*)notification
      {
@@ -434,7 +434,7 @@ index f8d2148f..9179e422 100644
      }
  
      - (void) windowWillExitFullScreen:(NSNotification*)notification
-@@ -3134,12 +3173,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
+@@ -3062,12 +3101,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
@@ -447,16 +447,16 @@ index f8d2148f..9179e422 100644
      - (void)windowWillMiniaturize:(NSNotification *)notification
      {
          [self becameIneligibleParentOrChild];
-@@ -3672,7 +3705,7 @@ void macdrv_set_window_mask(macdrv_window w, CGRect rect)
-     WineWindow* window = (WineWindow*)w;
- 
+@@ -3566,7 +3599,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
+ @autoreleasepool
+ {
      OnMainThread(^{
 -        [window setMask:rect];
 +        [window setMask:cgrect_mac_from_win(rect)];
      });
  }
  }
-@@ -4078,7 +4111,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
+@@ -3944,7 +3977,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
          return nil;
      }
  
@@ -465,26 +465,11 @@ index f8d2148f..9179e422 100644
      if (!offscreen_layer)
      {
          macdrv_release_metal_device(device);
-diff --git a/dlls/winemac.drv/gdi.c b/dlls/winemac.drv/gdi.c
-index 906bb4d0..18ad4309 100644
---- a/dlls/winemac.drv/gdi.c
-+++ b/dlls/winemac.drv/gdi.c
-@@ -219,8 +219,8 @@ static INT macdrv_GetDeviceCaps(PHYSDEV dev, INT cap)
-         pthread_mutex_unlock(&device_data_mutex);
-         dev = GET_NEXT_PHYSDEV( dev, pGetDeviceCaps );
-         ret = dev->funcs->pGetDeviceCaps( dev, cap );
--        if ((cap == HORZRES || cap == VERTRES) && retina_on)
--            ret *= 2;
-+        /* Wine 11.20's delegated device already reports the current display
-+         * mode, including Retina and per-process MetalFX virtualization. */
-         return ret;
-     }
- 
 diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
-index a63ee1bd..4a2b8ae5 100644
+index d633f58b313..73609ae1abd 100644
 --- a/dlls/winemac.drv/macdrv_main.c
 +++ b/dlls/winemac.drv/macdrv_main.c
-@@ -396,6 +396,19 @@ static void setup_options(void)
+@@ -400,6 +400,19 @@ static void setup_options(void)
      if (!get_config_key(hkey, NULL, "RetinaMode", buffer, sizeof(buffer)))
          retina_enabled = IS_OPTION_TRUE(buffer[0]);
  
@@ -505,10 +490,10 @@ index a63ee1bd..4a2b8ae5 100644
  
      if (appkey) NtClose(appkey);
 diff --git a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
-index 26086f07..810d3da0 100644
+index 7900958c8a6..58c6bc74cfa 100644
 --- a/dlls/winemac.drv/mouse.c
 +++ b/dlls/winemac.drv/mouse.c
-@@ -140,7 +140,12 @@ static void send_mouse_input(HWND hwnd, macdrv_window cocoa_window, UINT flags,
+@@ -137,7 +137,12 @@ static void send_mouse_input(HWND hwnd, WineWindow *cocoa_window, UINT flags, in
      input.mi.dwExtraInfo    = 0;
  
      /* GCMouse provides WM_INPUT movement; keep NSEvents for legacy cursor updates without duplicating it. */
@@ -523,10 +508,10 @@ index 26086f07..810d3da0 100644
  
  
 diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
-index ea53ce86..6972ec41 100644
+index aa5b7c25aa6..1ac1e26cf64 100644
 --- a/dlls/winemac.drv/window.c
 +++ b/dlls/winemac.drv/window.c
-@@ -1956,6 +1956,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+@@ -1984,6 +1984,9 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
      if (fullscreen || fullscreen != data->fullscreen)
      {
          CGRect rect = (fullscreen && !EqualRect(&data->rects.window, &data->rects.visible)) ? cgrect_from_rect(data->rects.window) : CGRectZero;
