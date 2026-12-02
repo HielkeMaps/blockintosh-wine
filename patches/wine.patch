@@ -270,7 +270,7 @@ index b0decd125c9..e5567fb09d5 100644
      - (void) postKeyEvent:(NSEvent *)theEvent;
      - (void) postBroughtForwardEvent;
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index eb92e962eff..19ec6ba1d8a 100644
+index eb92e962eff..256609e948d 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -229,6 +229,12 @@ @interface WineBaseView : NSView
@@ -286,7 +286,7 @@ index eb92e962eff..19ec6ba1d8a 100644
  @interface WineMetalView : WineBaseView
  {
      id<MTLDevice> _device;
-@@ -361,6 +367,129 @@ - (NSFocusRingType) focusRingType
+@@ -361,6 +367,169 @@ - (NSFocusRingType) focusRingType
  @end
  
  
@@ -303,6 +303,8 @@ index eb92e962eff..19ec6ba1d8a 100644
 +@interface WineTouchRecognizer : NSGestureRecognizer
 +{
 +    NSMutableDictionary<id, NSNumber*>* pointerIDs;
++    NSMutableDictionary<NSNumber*, NSValue*>* lastPositions;  /* by pointer ID, in Win32 coordinates */
++    WineWindow* touchWindow;  /* where the current touches started */
 +}
 +@end
 +
@@ -314,6 +316,7 @@ index eb92e962eff..19ec6ba1d8a 100644
 +        if (self)
 +        {
 +            pointerIDs = [[NSMutableDictionary alloc] init];
++            lastPositions = [[NSMutableDictionary alloc] init];
 +            self.allowedTouchTypes = NSTouchTypeMaskDirect;
 +            self.delaysPrimaryMouseButtonEvents = NO;
 +        }
@@ -323,6 +326,8 @@ index eb92e962eff..19ec6ba1d8a 100644
 +    - (void) dealloc
 +    {
 +        [pointerIDs release];
++        [lastPositions release];
++        [touchWindow release];
 +        [super dealloc];
 +    }
 +
@@ -334,27 +339,56 @@ index eb92e962eff..19ec6ba1d8a 100644
 +        return pointerID;
 +    }
 +
-+    - (void) postTouch:(NSTouch*)touch phase:(int)phase pointerID:(unsigned int)pointerID event:(NSEvent*)event
++    - (void) postPointer:(unsigned int)pointerID phase:(int)phase at:(CGPoint)pt time:(unsigned long)time_ms
 +    {
-+        WineWindow* window = (WineWindow*)[[self view] window];
-+        WineApplicationController* controller = [WineApplicationController sharedController];
 +        macdrv_event* macEvent;
-+        NSPoint point;
-+        CGPoint pt;
 +
-+        if (![window isKindOfClass:[WineWindow class]]) return;
++        if (!touchWindow) return;
 +
-+        point = [window convertPointToScreen:[touch locationInView:nil]];
-+        pt = cgpoint_win_from_mac_screen(NSPointToCGPoint([controller flippedMouseLocation:point]));
-+
-+        macEvent = macdrv_create_event(TOUCH_INPUT, window);
++        macEvent = macdrv_create_event(TOUCH_INPUT, touchWindow);
 +        macEvent->touch_input.id = pointerID;
 +        macEvent->touch_input.phase = phase;
 +        macEvent->touch_input.x = floor(pt.x);
 +        macEvent->touch_input.y = floor(pt.y);
-+        macEvent->touch_input.time_ms = [controller ticksForEventTime:[event timestamp]];
-+        [window.queue postEvent:macEvent];
++        macEvent->touch_input.time_ms = time_ms;
++        [touchWindow.queue postEvent:macEvent];
 +        macdrv_release_event(macEvent);
++
++        if (phase == TOUCH_PHASE_UP)
++            [lastPositions removeObjectForKey:@(pointerID)];
++        else
++            lastPositions[@(pointerID)] = [NSValue valueWithPoint:NSPointFromCGPoint(pt)];
++    }
++
++    - (void) postTouch:(NSTouch*)touch phase:(int)phase pointerID:(unsigned int)pointerID event:(NSEvent*)event
++    {
++        WineWindow* window = (WineWindow*)[[self view] window];
++        WineApplicationController* controller = [WineApplicationController sharedController];
++        NSPoint point;
++        CGPoint pt;
++
++        if (![window isKindOfClass:[WineWindow class]]) return;
++        if (!touchWindow) touchWindow = [window retain];
++
++        point = [window convertPointToScreen:[touch locationInView:nil]];
++        pt = cgpoint_win_from_mac_screen(NSPointToCGPoint([controller flippedMouseLocation:point]));
++        [self postPointer:pointerID phase:phase at:pt time:[controller ticksForEventTime:[event timestamp]]];
++    }
++
++    /* Lift every touch Windows still has down. AppKit may end a gesture without
++     * ending its touches (the window closes, the app is deactivated, the system
++     * takes the gesture); a pointer never lifted keeps Windows' left button down. */
++    - (void) liftAllTouches
++    {
++        unsigned long time_ms = [[WineApplicationController sharedController] ticksForEventTime:[[NSProcessInfo processInfo] systemUptime]];
++
++        for (NSNumber* pointerID in [[lastPositions allKeys] sortedArrayUsingSelector:@selector(compare:)])
++            [self postPointer:pointerID.unsignedIntValue phase:TOUCH_PHASE_UP
++                           at:NSPointToCGPoint([lastPositions[pointerID] pointValue]) time:time_ms];
++        [lastPositions removeAllObjects];
++        [pointerIDs removeAllObjects];
++        [touchWindow release];
++        touchWindow = nil;
 +    }
 +
 +    - (void) handleTouches:(NSEvent*)event
@@ -384,6 +418,12 @@ index eb92e962eff..19ec6ba1d8a 100644
 +            }
 +        }
 +
++        if (![pointerIDs count] && ![lastPositions count])
++        {
++            [touchWindow release];
++            touchWindow = nil;
++        }
++
 +        if (self.state == NSGestureRecognizerStatePossible && [pointerIDs count])
 +            self.state = NSGestureRecognizerStateBegan;
 +        else if (self.state == NSGestureRecognizerStateBegan || self.state == NSGestureRecognizerStateChanged)
@@ -406,7 +446,7 @@ index eb92e962eff..19ec6ba1d8a 100644
 +
 +    - (void) reset
 +    {
-+        [pointerIDs removeAllObjects];
++        [self liftAllTouches];
 +        [super reset];
 +    }
 +
@@ -416,7 +456,7 @@ index eb92e962eff..19ec6ba1d8a 100644
  @implementation WineContentView
  
  @synthesize everHadGLContext = _everHadGLContext;
-@@ -374,6 +503,12 @@ - (instancetype) initWithFrame:(NSRect)frame
+@@ -374,6 +543,12 @@ - (instancetype) initWithFrame:(NSRect)frame
              [self setWantsLayer:YES];
              [self setLayerRetinaProperties:retina_on];
              [self setAutoresizesSubviews:NO];
@@ -429,7 +469,7 @@ index eb92e962eff..19ec6ba1d8a 100644
          }
          return self;
      }
-@@ -882,7 +1017,7 @@ - (void) setRetinaMode:(BOOL)mode
+@@ -882,7 +1057,7 @@ - (void) setRetinaMode:(BOOL)mode
  
      - (CALayer*) makeBackingLayer
      {
@@ -438,7 +478,7 @@ index eb92e962eff..19ec6ba1d8a 100644
          layer.device = _device;
          layer.framebufferOnly = YES;
          layer.magnificationFilter = kCAFilterNearest;
-@@ -1044,11 +1179,27 @@ - (void) adjustFeaturesForState
+@@ -1044,11 +1219,27 @@ - (void) adjustFeaturesForState
              [self setMovable:[self allowsMovingWithMaximized:maximized]];
      }
  
@@ -467,7 +507,7 @@ index eb92e962eff..19ec6ba1d8a 100644
              style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
              !(self.parentWindow || self.latentParentWindow)))
          {
-@@ -1078,6 +1229,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1078,6 +1269,12 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
          newStyle = macdrv_cocoa_fullscreen_style(self, newStyle);
@@ -480,7 +520,7 @@ index eb92e962eff..19ec6ba1d8a 100644
  
          self.preventsAppActivation = wf->prevents_app_activation;
  
-@@ -1174,13 +1331,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+@@ -1174,13 +1371,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
  
              captured = (fullscreen || [self screen]) && [[WineApplicationController sharedController] areDisplaysCaptured];
  
@@ -498,7 +538,7 @@ index eb92e962eff..19ec6ba1d8a 100644
                  if (self.floating)
                      level++;
              }
-@@ -1843,7 +1998,7 @@ - (void) doOrderOut
+@@ -1843,7 +2038,7 @@ - (void) doOrderOut
      - (void) updateFullscreen
      {
          NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
@@ -507,7 +547,7 @@ index eb92e962eff..19ec6ba1d8a 100644
  
          if (nowFullscreen != fullscreen)
          {
-@@ -2376,8 +2531,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
+@@ -2376,8 +2571,8 @@ - (BOOL) validateMenuItem:(NSMenuItem *)menuItem
  
          if ([menuItem action] == @selector(makeKeyAndOrderFront:))
              ret = [self isKeyWindow] || (!self.disabled && !self.noForeground);
@@ -518,7 +558,7 @@ index eb92e962eff..19ec6ba1d8a 100644
  
          return ret;
      }
-@@ -2513,7 +2668,7 @@ - (void) miniaturize:(id)sender
+@@ -2513,7 +2708,7 @@ - (void) miniaturize:(id)sender
  
      - (void) toggleFullScreen:(id)sender
      {
@@ -527,7 +567,7 @@ index eb92e962eff..19ec6ba1d8a 100644
              [super toggleFullScreen:sender];
      }
  
-@@ -2729,6 +2884,17 @@ - (void) applicationDidUnhide
+@@ -2729,6 +2924,17 @@ - (void) applicationDidUnhide
      /*
       * ---------- NSWindowDelegate methods ----------
       */
@@ -545,7 +585,7 @@ index eb92e962eff..19ec6ba1d8a 100644
      - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)proposedSize
      {
          macdrv_query* query;
-@@ -2818,6 +2984,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2818,6 +3024,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
          macdrv_cocoa_fullscreen_transition(self, YES, YES, NO);
@@ -554,7 +594,7 @@ index eb92e962eff..19ec6ba1d8a 100644
          /* Native activation can reset clipping without changing Win32 geometry. */
          if (macdrv_cocoa_fullscreen_managed(self))
              [self postWindowFrameChanged:self.frame fullscreen:TRUE resizing:FALSE skipSizeMove:TRUE];
-@@ -2828,6 +2996,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -2828,6 +3036,7 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -562,7 +602,7 @@ index eb92e962eff..19ec6ba1d8a 100644
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          macdrv_cocoa_fullscreen_transition(self, NO, YES, NO);
-@@ -2840,6 +3009,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+@@ -2840,6 +3049,9 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
          macdrv_cocoa_fullscreen_transition(self, YES, YES, YES);
@@ -572,7 +612,7 @@ index eb92e962eff..19ec6ba1d8a 100644
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -2964,9 +3136,11 @@ - (void) windowWillClose:(NSNotification*)notification
+@@ -2964,9 +3176,11 @@ - (void) windowWillClose:(NSNotification*)notification
  
      - (void) windowWillEnterFullScreen:(NSNotification*)notification
      {
@@ -585,7 +625,7 @@ index eb92e962eff..19ec6ba1d8a 100644
      }
  
      - (void) windowWillExitFullScreen:(NSNotification*)notification
-@@ -2976,12 +3150,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
+@@ -2976,12 +3190,6 @@ - (void) windowWillExitFullScreen:(NSNotification*)notification
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
@@ -598,7 +638,7 @@ index eb92e962eff..19ec6ba1d8a 100644
      - (void)windowWillMiniaturize:(NSNotification *)notification
      {
          [self becameIneligibleParentOrChild];
-@@ -3480,7 +3648,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
+@@ -3480,7 +3688,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
  @autoreleasepool
  {
      OnMainThread(^{
@@ -607,7 +647,7 @@ index eb92e962eff..19ec6ba1d8a 100644
      });
  }
  }
-@@ -3825,7 +3993,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
+@@ -3825,7 +4033,7 @@ - (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
          return nil;
      }
  
